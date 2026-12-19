@@ -24,7 +24,7 @@ done
 
 template_dir=$(cd "$(dirname "${BASH_SOURCE[0]}")/../keycloak" && pwd)
 sed \
-  -e '/^[[:space:]]*# UNVERIFIED:/d' \
+  -e '/^[[:space:]]*# \(UN\)\{0,1\}VERIFIED:/d' \
   -e "s|<project>|${PROJECT}|g" \
   -e "s|<notebook-name>|${NOTEBOOK_NAME}|g" \
   -e "s|<gateway-ns>|${GATEWAY_NS}|g" \
@@ -33,7 +33,7 @@ sed \
 jq -e . "$OUTPUT" >/dev/null
 
 echo "Rendered client representation: $OUTPUT"
-echo "DRY RUN only; review UNVERIFIED wire names and realm client-authentication flow first."
+echo "DRY RUN only; review the realm client-authentication flow first (Signed JWT - Federated must be in it)."
 printf '%s\n' \
   "kcadm.sh create clients -r ${REALM} -f ${OUTPUT}" \
   "CLIENT_UUID=\$(kcadm.sh get clients -r ${REALM} -q clientId=openshell-wb-${PROJECT} --fields id --format csv --noquotes)" \

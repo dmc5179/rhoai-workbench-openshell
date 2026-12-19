@@ -96,6 +96,7 @@ taint get a toleration (hardware profile vs pod template)? What does it cost (po
 
 A Sandbox running a workbench image loses the dashboard tile, MLflow webhook, Route and auth proxy, and Notebook
 lifecycle. Write a short evaluation and close it unless a use case appears ("headless workbench" for batch agents).
+Evaluated 2026-12-18 (`docs/agent-sandbox-workbench-eval.md`): closed as a non-goal.
 
 ## Storage (configurable)
 
@@ -124,7 +125,7 @@ rhoai-maas session (see "Cluster rules").
 | P7 | Live: MLflow trace of an agent run that spans workbench and sandbox | Trace visible under Agent traces | yes | todo |
 | P8 | Live: storage matrix (workbench RWO/RWX, sandbox profiles, S3 sharing; same-namespace gateway variant) | Results table | yes | todo |
 | P9 | Live, lab only: Notebook with `runtimeClassName` (Track 2) in a throwaway project on the Kata node | Behaviour table: kept, stripped or overwritten at each step | yes (Kata node) | todo |
-| P10 | Track 3 evaluation write-up | `docs/agent-sandbox-workbench-eval.md` | no | todo |
+| P10 | Track 3 evaluation write-up | `docs/agent-sandbox-workbench-eval.md` | no | done |
 | P11 | Air-gapped notes: mirror images and SDK wheels; reuse the gallery and pypi-mirror work in `~/workspace/redhat-research/rhoai-airgap-extension-gallery` | Install from mirror with egress blocked | yes | todo |
 | P12 | Docs, security review of the whole flow, publishing decision | Review closed; Dan approves publishing | no | todo |
 
@@ -182,3 +183,12 @@ repo). Support claims: none of these combinations is documented by Red Hat.
 - 2026-12-18: P4 done: Jupyter minimal CPU and code-server images on RHOAI 3.5 bases (digest ARG; substitute 3.6
   bases when available) with wb-openshell 0.1.0 and openshell 0.1.3; base user and entrypoint kept; ~30 MiB added;
   grype finds 0 vulnerabilities added by our layers. Local tags only, not pushed (`docs/images.md`).
+- 2026-12-18: The three Keycloak Admin REST names in `keycloak/client-openshell-wb.json.tmpl` are verified against
+  Keycloak source at tags 26.6.9 and 26.6.9-redhat2 (`federated-jwt`, `jwt.credential.issuer` = IdP alias,
+  `jwt.credential.sub`). The source also shows the assertion audience must be exactly the realm issuer URL and the
+  Kubernetes IdP accepts assertions up to 3600 s and permits reuse (`docs/manifests.md`).
+- 2026-12-18: P10 done (`docs/agent-sandbox-workbench-eval.md`). Track 3 closed as a non-goal: a Sandbox-hosted
+  workbench loses the dashboard, per-user auth proxy, CA/MLflow/connection injection and culling; Kata and
+  NetworkPolicy are available to a Notebook directly (Track 2). Read-only `oc explain` shows the cluster's Agent
+  Sandbox 0.9.0 (v1beta1) lacks `persistentVolumeClaimRetentionPolicy`, `volumeClaimTemplatesPolicy` and
+  claim-level `volumeClaimTemplates`. Reopen only for a warm-pool latency use case.

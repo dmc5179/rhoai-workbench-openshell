@@ -10,12 +10,12 @@
   "directAccessGrantsEnabled": false,
   "implicitFlowEnabled": false,
   "oauth2DeviceAuthorizationGrantEnabled": false,
-  # UNVERIFIED: RHBK 26.6 docs name the UI field but not this Admin REST value.
+  # VERIFIED: Keycloak 26.6.9 and 26.6.9-redhat2 FederatedJWTClientAuthenticator.java:35 PROVIDER_ID "federated-jwt" ("Signed JWT - Federated").
   "clientAuthenticatorType": "federated-jwt",
   "attributes": {
-    # UNVERIFIED: Admin REST key inferred from upstream Keycloak 26.6 source.
+    # VERIFIED: FederatedJWTClientAuthenticator.java:37; value = alias of a Kubernetes identity provider in this realm (helpText line 45).
     "jwt.credential.issuer": "k8s-<cluster>",
-    # UNVERIFIED: Admin REST key inferred from upstream Keycloak 26.6 source.
+    # VERIFIED: FederatedJWTClientAuthenticator.java:38; must equal the SA token sub exactly.
     "jwt.credential.sub": "system:serviceaccount:<project>:<notebook-name>"
   },
   "protocolMappers": [

@@ -32,11 +32,27 @@ never use that default token for RHBK.
 
 The RHBK 26.6 Server Administration Guide, section 9.9, **Kubernetes identity providers**, documents the IdP
 issuer, the Signed JWT - Federated authenticator, identity-provider alias, federated subject, and the audience-only
-projected token. It does not state the Admin REST representation names. Consequently
-`clientAuthenticatorType=federated-jwt`, `jwt.credential.issuer`, and `jwt.credential.sub` are marked
-`UNVERIFIED` in the template; they are inferred from upstream Keycloak 26.6 source and must be checked against an
-export from the target RHBK 26.6 realm before import. The issuer is pinned to the captured
-`https://kubernetes.default.svc`, rather than relying on RHBK's default.
+projected token. It does not state the Admin REST representation names, so they were checked against Keycloak
+source at tags `26.6.9` and `26.6.9-redhat2` (the cluster runs RHBK operator 26.6.9) on 2026-12-18:
+
+| Template field | Source (both tags) | Meaning |
+|---|---|---|
+| `clientAuthenticatorType: federated-jwt` | `services/.../authenticators/client/FederatedJWTClientAuthenticator.java:35` (`PROVIDER_ID`); UI name "Signed JWT - Federated" | The client authenticates with a federated JWT assertion |
+| `attributes["jwt.credential.issuer"]` | same file `:37`; help text `:45`: "Use the alias of an identity provider set up in this realm" | The **alias** of the Kubernetes IdP (`k8s-<cluster>`), not the issuer URL |
+| `attributes["jwt.credential.sub"]` | same file `:38` | Must equal the SA token `sub`: `system:serviceaccount:<project>:<notebook-name>` |
+| IdP `providerId: kubernetes`, `config.issuer` | `services/.../broker/kubernetes/KubernetesIdentityProviderFactory.java:14`; `server-spi/.../IdentityProviderModel.java:37` (`ISSUER = "issuer"`) | Pinned to the captured `https://kubernetes.default.svc` |
+
+Assertion rules the manifests must satisfy (`FederatedJWTClientValidator.java`, `KubernetesIdentityProvider.java`):
+- **Audience:** with no audiences configured, the expected audience is the realm issuer URL
+  (`https://<keycloak-host>/realms/<realm>`), and multiple audiences are rejected (`isMultipleAudienceAllowed`
+  returns false). The projected token's single `audience: <realm-issuer-url>` matches; a token that also carried the
+  Kubernetes API audience would be rejected, which backs review finding F17.
+- **Expiry:** the Kubernetes IdP allows assertions up to 3600 s unless the IdP sets `fedClientAssertionMaxExp`
+  (`KubernetesIdentityProvider.java:33-38`); the manifests' `expirationSeconds: 600` fits.
+- **Reuse:** the Kubernetes IdP permits reusing an assertion (`reusePermitted = true`), so a stolen projected token
+  works until it expires. Keep the 600 s expiry.
+- **Flow:** the realm's client-authentication flow must include "Signed JWT - Federated" (new realms with the
+  feature get it by default, per Server Administration Guide 9.9; existing realms need it added).
 
 ## Order of operations
 
@@ -48,8 +64,8 @@ export from the target RHBK 26.6 realm before import. The issuer is pinned to th
 3. A gateway administrator verifies the pod selector and named gRPC port, reconciles this policy with SR-07, and
    applies it in `<gateway-ns>`.
 4. A realm administrator verifies RHBK 26.6 and the client-authentication flow, creates the Kubernetes IdP,
-   renders the client with `scripts/keycloak-wb-client.sh`, verifies the three `UNVERIFIED` fields, creates the
-   client, and adds its service-account user to `/openshell-users` only.
+   renders the client with `scripts/keycloak-wb-client.sh`, confirms the realm's client-authentication flow includes
+   "Signed JWT - Federated", creates the client, and adds its service-account user to `/openshell-users` only.
 5. A gateway administrator obtains the service-account user's `id` through the RHBK Admin API (without decoding
    or printing a token), then uses the command printed by `scripts/gateway-workspace-member.sh`.
 6. P6 performs the approved live positive and negative checks. None are performed in P5.
