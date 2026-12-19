@@ -117,9 +117,9 @@ rhoai-maas session (see "Cluster rules").
 | P0 | Create the repo, AGENTS.md, CLAUDE.md, research extracts | Files exist; scrub grep clean | no | done |
 | P1 | Pin deps (`config/deps.lock`); read the upstream SDK at v0.1.3 and v0.1.7: auth classes, exec, file transfer, session reuse, TLS options | `docs/sdk-notes.md` with file:line at pinned tags | no | done |
 | P2 | Auth design (W1): threat model per option, Keycloak client definitions, token lifetime and storage in the workbench | `docs/auth-design.md`; opencode adversarial review findings closed | no | done (review folded in; live prototype is P6) |
-| P3 | Client library `wb_openshell` (W2, W8): create/reuse sandbox, run code, fetch results, cleanup, MLflow spans around each sandbox call | Unit tests with a fake gateway pass; `ruff`/`pytest` clean | no | todo |
-| P4 | Workbench images (W3): Jupyter and code-server layered with SDK, CA trust for the gateway, pinned versions | `podman build`; image imports `openshell`; no secrets baked in | no | todo |
-| P5 | Manifests: Notebook CRs (with MLflow annotation), ImageStreams, NetworkPolicy from the project to the gateway Route, Secrets templates, Keycloak client | yamllint; server-side dry run | dry run | todo |
+| P3 | Client library `wb_openshell` (W2, W8): create/reuse sandbox, run code, fetch results, cleanup, MLflow spans around each sandbox call | Unit tests with a fake gateway pass; `ruff`/`pytest` clean | no | done |
+| P4 | Workbench images (W3): Jupyter and code-server layered with SDK, CA trust for the gateway, pinned versions | `podman build`; image imports `openshell`; no secrets baked in | no | done |
+| P5 | Manifests: Notebook CRs (with MLflow annotation), ImageStreams, NetworkPolicy from the project to the gateway Route, Secrets templates, Keycloak client | yamllint; server-side dry run | dry run | done (offline validation; server dry run not run) |
 | P6 | Live: workbench creates a sandbox in a test workspace, runs code, gets output; denied egress inside the sandbox is blocked; MaaS call from the loop works | Notebook run log saved; sandbox and PVC removed after | yes | todo |
 | P7 | Live: MLflow trace of an agent run that spans workbench and sandbox | Trace visible under Agent traces | yes | todo |
 | P8 | Live: storage matrix (workbench RWO/RWX, sandbox profiles, S3 sharing; same-namespace gateway variant) | Results table | yes | todo |
@@ -172,3 +172,13 @@ repo). Support claims: none of these combinations is documented by Red Hat.
   opencode adversarial review `docs/reviews/auth-design-review.md` found no blockers; High findings (gateway
   audience reuse, missing SA-subject binding, shared provider credentials, token audience) became invariants
   and negative tests.
+- 2026-12-18: P3 done: `python/wb_openshell` (O2 Kubernetes SA token provider, O3 access-token-only provider,
+  `SandboxRunner` with template allowlist, output cap and deadlines, optional MLflow spans without content or
+  tokens), 24 offline tests; `openshell==0.1.3` installs from PyPI. Env contract in `docs/client-library.md`.
+- 2026-12-18: P5 done offline: Notebook overlays (Jupyter, code-server, O3 static), projected SA token with the
+  realm issuer as the only audience and 600 s expiry, ImageStream templates, gateway-namespace NetworkPolicy,
+  Keycloak IdP and client templates (three Admin REST field names marked UNVERIFIED), dry-run scripts.
+  The cluster runs RHOAI 3.5.2 and RHBK 26.6.9 (`docs/research/cluster-readonly/`).
+- 2026-12-18: P4 done: Jupyter minimal CPU and code-server images on RHOAI 3.5 bases (digest ARG; substitute 3.6
+  bases when available) with wb-openshell 0.1.0 and openshell 0.1.3; base user and entrypoint kept; ~30 MiB added;
+  grype finds 0 vulnerabilities added by our layers. Local tags only, not pushed (`docs/images.md`).

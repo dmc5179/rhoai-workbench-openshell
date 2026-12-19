@@ -1,0 +1,66 @@
+[
+  {
+    "metadata": {
+      "annotations": [
+        "kubectl.kubernetes.io/last-applied-configuration",
+        "notebooks.opendatahub.io/inject-auth",
+        "notebooks.opendatahub.io/last-image-selection",
+        "opendatahub.io/image-display-name",
+        "openshift.io/description",
+        "openshift.io/display-name"
+      ],
+      "labels": [
+        "app",
+        "opendatahub.io/dashboard",
+        "opendatahub.io/odh-managed"
+      ]
+    },
+    "spec": {
+      "template": {
+        "spec": {
+          "containers": [
+            {
+              "name": "<notebook-name>",
+              "envNames": [
+                "NB_PREFIX",
+                "JUPYTER_IMAGE",
+                "<model-api-key-env>",
+                "KF_PIPELINES_SSL_SA_CERTS",
+                "GIT_SSL_CAINFO",
+                "PIP_CERT",
+                "REQUESTS_CA_BUNDLE",
+                "SSL_CERT_FILE",
+                "PIPELINES_SSL_SA_CERTS"
+              ],
+              "volumeMounts": [
+                "/opt/app-root/src",
+                "/etc/<app-config>",
+                "/dev/shm",
+                "/etc/pki/tls/custom-certs",
+                "/opt/app-root/pipeline-runtimes/"
+              ]
+            },
+            {
+              "name": "kube-rbac-proxy",
+              "envNames": [],
+              "volumeMounts": [
+                "/etc/kube-rbac-proxy",
+                "/etc/tls/private"
+              ]
+            }
+          ],
+          "serviceAccountName": "<notebook-name>",
+          "volumes": [
+            "persistentVolumeClaim",
+            "name",
+            "name",
+            "name",
+            "name",
+            "name",
+            "secret"
+          ]
+        }
+      }
+    }
+  }
+]

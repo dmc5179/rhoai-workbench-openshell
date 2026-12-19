@@ -1,0 +1,81 @@
+---
+apiVersion: kubeflow.org/v1
+kind: Notebook
+metadata:
+  name: openshell-workbench
+  labels:
+    app: openshell-workbench
+    opendatahub.io/dashboard: "true"
+    opendatahub.io/odh-managed: "true"
+  annotations:
+    notebooks.opendatahub.io/inject-auth: "true"
+    opendatahub.io/mlflow-instance: mlflow
+    openshift.io/display-name: OpenShell workbench
+spec:
+  template:
+    spec:
+      # Deliberately omit serviceAccountName. The RHOAI Notebook controller
+      # creates and selects a service account named for this Notebook.
+      containers:
+        - name: openshell-workbench
+          image: "<imagestream-reference>"
+          imagePullPolicy: IfNotPresent
+          env:
+            - name: OPENSHELL_ENDPOINT
+              valueFrom:
+                configMapKeyRef:
+                  name: openshell-client
+                  key: endpoint
+            - name: OPENSHELL_WORKSPACE
+              valueFrom:
+                configMapKeyRef:
+                  name: openshell-client
+                  key: workspace
+            - name: OPENSHELL_GATEWAY_CA
+              value: /etc/openshell/ca/ca.crt
+            - name: OPENSHELL_TOKEN_URL
+              valueFrom:
+                configMapKeyRef:
+                  name: openshell-client
+                  key: token-url
+            - name: OPENSHELL_CLIENT_ID
+              valueFrom:
+                configMapKeyRef:
+                  name: openshell-client
+                  key: client-id
+            - name: OPENSHELL_SA_TOKEN_PATH
+              value: /var/run/secrets/openshell/token
+            - name: OPENSHELL_AUTH_MODE
+              value: sa
+            - name: OPENSHELL_STATIC_TOKEN_FILE
+              value: ""
+            - name: OPENSHELL_ALLOWED_TEMPLATES
+              valueFrom:
+                configMapKeyRef:
+                  name: openshell-client
+                  key: allowed-templates
+          volumeMounts:
+            - name: workbench
+              mountPath: /opt/app-root/src
+            - name: openshell-gateway-ca
+              mountPath: /etc/openshell/ca
+              readOnly: true
+            - name: openshell-sa-token
+              mountPath: /var/run/secrets/openshell
+              readOnly: true
+      volumes:
+        - name: workbench
+          persistentVolumeClaim:
+            claimName: openshell-workbench
+        - name: openshell-gateway-ca
+          configMap:
+            name: openshell-gateway-ca
+        - name: openshell-sa-token
+          projected:
+            defaultMode: 0400
+            sources:
+              - serviceAccountToken:
+                  # F17: realm audience only; never add the Kubernetes API.
+                  audience: "<realm-issuer-url>"
+                  expirationSeconds: 600
+                  path: token

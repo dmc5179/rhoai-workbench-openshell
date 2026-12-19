@@ -1,0 +1,10 @@
+---
+- op: replace
+  path: /metadata/annotations/openshift.io~1display-name
+  value: OpenShell Jupyter workbench
+- op: add
+  path: /metadata/annotations/opendatahub.io~1image-display-name
+  value: OpenShell Jupyter
+- op: replace
+  path: /spec/template/spec/containers/0/image
+  value: "<imagestream-registry>/redhat-ods-applications/wb-openshell-jupyter:latest"

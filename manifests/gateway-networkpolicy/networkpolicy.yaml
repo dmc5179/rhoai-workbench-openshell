@@ -1,0 +1,31 @@
+# Complements the platform repository's SR-07 ingress policy; it is not a
+# replacement. Confirm the gateway selector before applying with:
+# oc get pod -n <gateway-ns> --show-labels
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: gateway-from-workbenches-and-router
+  namespace: "<gateway-ns>"
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: "<gateway-pod-label>"
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              openshell.io/workbench-client: "true"
+      ports:
+        - protocol: TCP
+          port: "<gateway-grpc-port-name>"
+    # A Route reaches the gateway from OpenShift ingress-controller pods.
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              policy-group.network.openshift.io/ingress: ""
+      ports:
+        - protocol: TCP
+          port: "<gateway-grpc-port-name>"

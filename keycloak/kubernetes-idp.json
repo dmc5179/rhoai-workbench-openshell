@@ -1,0 +1,13 @@
+{
+  "alias": "k8s-<cluster>",
+  "providerId": "kubernetes",
+  "enabled": true,
+  "trustEmail": false,
+  "storeToken": false,
+  "addReadTokenRoleOnCreate": false,
+  "authenticateByDefault": false,
+  "linkOnly": true,
+  "config": {
+    "issuer": "https://kubernetes.default.svc"
+  }
+}

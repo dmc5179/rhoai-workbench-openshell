@@ -1,0 +1,35 @@
+{
+  "clientId": "openshell-wb-<project>",
+  "name": "OpenShell workbench identity for <project>",
+  "enabled": true,
+  "protocol": "openid-connect",
+  "publicClient": false,
+  "bearerOnly": false,
+  "serviceAccountsEnabled": true,
+  "standardFlowEnabled": false,
+  "directAccessGrantsEnabled": false,
+  "implicitFlowEnabled": false,
+  "oauth2DeviceAuthorizationGrantEnabled": false,
+  # UNVERIFIED: RHBK 26.6 docs name the UI field but not this Admin REST value.
+  "clientAuthenticatorType": "federated-jwt",
+  "attributes": {
+    # UNVERIFIED: Admin REST key inferred from upstream Keycloak 26.6 source.
+    "jwt.credential.issuer": "k8s-<cluster>",
+    # UNVERIFIED: Admin REST key inferred from upstream Keycloak 26.6 source.
+    "jwt.credential.sub": "system:serviceaccount:<project>:<notebook-name>"
+  },
+  "protocolMappers": [
+    {
+      "name": "openshell-gateway-audience",
+      "protocol": "openid-connect",
+      "protocolMapper": "oidc-audience-mapper",
+      "consentRequired": false,
+      "config": {
+        "included.client.audience": "openshell-api-<gateway-ns>",
+        "id.token.claim": "false",
+        "access.token.claim": "true",
+        "introspection.token.claim": "true"
+      }
+    }
+  ]
+}

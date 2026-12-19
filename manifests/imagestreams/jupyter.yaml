@@ -1,0 +1,23 @@
+---
+apiVersion: image.openshift.io/v1
+kind: ImageStream
+metadata:
+  name: wb-openshell-jupyter
+  namespace: redhat-ods-applications
+  labels:
+    opendatahub.io/notebook-image: "true"
+  annotations:
+    opendatahub.io/notebook-image-name: OpenShell Jupyter
+    opendatahub.io/notebook-image-desc: Jupyter workbench with wb-openshell and OpenShell SDK
+    opendatahub.io/notebook-python-dependencies: >-
+      [{"name":"wb-openshell","version":"0.1.0"},{"name":"openshell","version":"0.1.3"}]
+spec:
+  tags:
+    - name: latest
+      from:
+        kind: DockerImage
+        name: "<registry>/<jupyter-image>@sha256:<digest>"
+      importPolicy:
+        importMode: PreserveOriginal
+      referencePolicy:
+        type: Local

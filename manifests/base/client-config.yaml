@@ -1,0 +1,11 @@
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: openshell-client
+data:
+  endpoint: "https://openshell.<apps-domain>:443"
+  workspace: "<project>"
+  token-url: "<realm-issuer-url>/protocol/openid-connect/token"
+  client-id: "openshell-wb-<project>"
+  allowed-templates: "<sandbox-template>"

@@ -1,0 +1,190 @@
+from __future__ import annotations
+
+from dataclasses import dataclass
+from types import SimpleNamespace
+
+import pytest
+from wb_openshell.client import SandboxRunner
+from wb_openshell.errors import (
+    ConfigurationError,
+    SandboxTimeoutError,
+    TemplateNotAllowedError,
+)
+
+
+@dataclass
+class FakeSandbox:
+    name: str
+    id: str = "sandbox-id"
+
+
+class FakeSandboxClient:
+    def __init__(self):
+        self.created: list[tuple[str, str, str | None]] = []
+        self.waited: list[tuple[str, float]] = []
+        self.deleted: list[tuple[str, bool]] = []
+        self.exec_calls: list[dict[str, object]] = []
+        self.result = SimpleNamespace(exit_code=0, stdout="ok\n", stderr="")
+        self.exec_error: Exception | None = None
+        self.wait_error: Exception | None = None
+        self.closed = False
+
+    def create(self, *, workspace, name):
+        self.created.append((workspace, name, None))
+        return FakeSandbox(name)
+
+    def create_from_template(self, *, workspace, workload_template, name):
+        self.created.append((workspace, name, workload_template))
+        return FakeSandbox(name)
+
+    def wait_ready(self, name, *, workspace, timeout_seconds):
+        self.waited.append((workspace, timeout_seconds))
+        if self.wait_error:
+            raise self.wait_error
+        return FakeSandbox(name)
+
+    def delete(self, name, *, workspace, allow_missing):
+        self.deleted.append((name, allow_missing))
+
+    def exec(self, sandbox, command, **kwargs):
+        self.exec_calls.append({"sandbox": sandbox, "command": command, **kwargs})
+        if self.exec_error:
+            raise self.exec_error
+        return self.result
+
+    def close(self):
+        self.closed = True
+
+
+@pytest.fixture
+def fake_client():
+    return FakeSandboxClient()
+
+
+@pytest.fixture
+def runner(fake_client, monkeypatch):
+    monkeypatch.setenv("NB_PREFIX", "My_Notebook")
+
+    def factory(*_args, **_kwargs):
+        return fake_client
+
+    return SandboxRunner(
+        "https://gateway.example.test:443",
+        "project-a",
+        lambda: "MARKER-TOKEN-SECRET",
+        default_timeout=7,
+        sdk_client_factory=factory,
+    )
+
+
+def test_session_create_reuse_and_idempotent_delete(runner, fake_client):
+    with runner.session() as first:
+        assert first.name.startswith("my-notebook-")
+        with runner.session() as second:
+            assert second.name == first.name
+    assert len(fake_client.created) == 1
+    assert fake_client.waited == [("project-a", 7.0)]
+    assert fake_client.deleted == [(first.name, True)]
+    runner.cleanup()
+    assert len(fake_client.deleted) == 1
+
+
+def test_keep_preserves_until_explicit_cleanup(runner, fake_client):
+    with runner.session(keep=True) as sandbox:
+        kept_name = sandbox.name
+    assert fake_client.deleted == []
+    runner.cleanup()
+    assert fake_client.deleted == [(kept_name, True)]
+
+
+def test_code_uses_python_stdin_and_reuses_explicit_session(runner, fake_client):
+    with runner.session():
+        first = runner.run(code="print('first')")
+        positional = runner.run("print('positional')")
+        second = runner.run(["printf", "second"], stdin="input", timeout=2.2)
+        assert first.sandbox == second.sandbox
+    assert len(fake_client.created) == 1
+    assert fake_client.exec_calls[0]["command"] == ["python3", "-"]
+    assert fake_client.exec_calls[0]["stdin"] == b"print('first')"
+    assert fake_client.exec_calls[0]["timeout_seconds"] == 7
+    assert fake_client.exec_calls[0]["no_login_shell"] is True
+    assert positional.stdout == "ok\n"
+    assert fake_client.exec_calls[1]["command"] == ["python3", "-"]
+    assert fake_client.exec_calls[1]["stdin"] == b"print('positional')"
+    assert fake_client.exec_calls[2]["stdin"] == b"input"
+    assert fake_client.exec_calls[2]["timeout_seconds"] == 3
+
+
+def test_output_is_bounded_across_stdout_and_stderr(fake_client):
+    fake_client.result = SimpleNamespace(exit_code=3, stdout="123456", stderr="abcdef")
+    runner = SandboxRunner(
+        "grpcs://gateway.example.test:443",
+        "project-a",
+        lambda: "token",
+        max_output_bytes=8,
+        sdk_client_factory=lambda *_args, **_kwargs: fake_client,
+    )
+    result = runner.run(["command"])
+    assert result.exit_code == 3
+    assert result.stdout == "123456"
+    assert result.stderr == "ab"
+    assert result.truncated is True
+    assert len(result.stdout.encode()) + len(result.stderr.encode()) <= 8
+
+
+def test_exec_timeout_becomes_typed_and_does_not_leak_token(
+    runner, fake_client, caplog
+):
+    fake_client.exec_error = TimeoutError("MARKER-TOKEN-SECRET")
+    with pytest.raises(SandboxTimeoutError) as caught:
+        runner.run(["slow-command"])
+    rendered = f"{caught.value!s} {caught.value!r} {runner!r} {caplog.text}"
+    assert "MARKER-TOKEN-SECRET" not in rendered
+    assert len(fake_client.deleted) == 1
+
+
+def test_readiness_timeout_is_typed_and_partial_sandbox_is_deleted(runner, fake_client):
+    fake_client.wait_error = TimeoutError("deadline")
+    with pytest.raises(SandboxTimeoutError, match="ready"), runner.session():
+        pass
+    assert len(fake_client.created) == 1
+    assert fake_client.deleted == [(fake_client.created[0][1], True)]
+
+
+def test_template_allowlist_is_enforced_before_client_creation(fake_client):
+    with pytest.raises(TemplateNotAllowedError):
+        SandboxRunner(
+            "https://gateway.example.test",
+            "project-a",
+            lambda: "token",
+            template="unapproved",
+            allowed_templates=("approved",),
+            sdk_client_factory=lambda *_args, **_kwargs: fake_client,
+        )
+    approved = SandboxRunner(
+        "https://gateway.example.test",
+        "project-a",
+        lambda: "token",
+        template="approved",
+        allowed_templates=("approved",),
+        sdk_client_factory=lambda *_args, **_kwargs: fake_client,
+    )
+    with approved.session():
+        pass
+    assert fake_client.created[0][2] == "approved"
+
+
+@pytest.mark.parametrize(
+    "endpoint",
+    ["http://gateway.example.test", "gateway.example.test:443", "https://gateway/x"],
+)
+def test_non_tls_or_non_origin_endpoint_is_rejected(endpoint):
+    with pytest.raises(ConfigurationError):
+        SandboxRunner(endpoint, "project-a", lambda: "token")
+
+
+def test_run_validates_exactly_one_payload(runner):
+    with pytest.raises(ConfigurationError):
+        runner.run()
+    with pytest.raises(ConfigurationError):
+        runner.run(["true"], code="pass")

@@ -1,0 +1,9 @@
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: openshell-gateway-ca
+data:
+  # Replace with the PEM CA that signs the gateway and realm endpoints.
+  ca.crt: |-
+    <gateway-and-realm-ca-pem>
