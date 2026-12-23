@@ -108,6 +108,20 @@ Evaluated 2026-12-18 (`docs/agent-sandbox-workbench-eval.md`): closed as a non-g
 | Shared workbench ↔ sandbox | none | Shared S3 connection; shared RWX PVC only when the gateway runs in the project namespace and driver config is allowed (upstream chart, unsupported) | PVCs are namespace-scoped; RWO gp3 can't be shared across nodes |
 | Ephemeral scratch | container filesystem | Notebook pod `emptyDir` (if the controller keeps it) | Untested; packages installed at runtime are lost on restart (docs) |
 
+## Live-test gotchas (from agent-sandbox, 2026-12-19)
+
+Full list with citations: `~/workspace/redhat-research/redhat-agent-sandbox/live-test-gotchas-for-rhoai-workbench.md`
+(section G is the workbench test). The items that change our phases:
+- **P6:** keep the federated-JWT projected token in the Notebook pod only; the OpenShell driver rejects a projected
+  service account token in the sandbox workload pod. The resulting Keycloak service user also needs workspace
+  membership and the user role (`scripts/gateway-workspace-member.sh`). The `aud` and RHBK support questions are
+  already answered from Keycloak 26.6.9 source and the RHBK 26.6 guide (`docs/manifests.md`).
+- **P6 denied egress:** a rule covers child processes of a listed binary, so run the negative probe as its own
+  `exec` with a binary not in the rule.
+- **P6 MaaS:** use the public MaaS hostname; the in-cluster maas-api Service is blocked by its NetworkPolicies.
+- **P8:** the OpenShell workspace PVC is hard-coded ReadWriteOnce; an RWX class through the RHOAI installer shares
+  nothing. Suspended stays True after resume; assert on Ready.
+
 ## Work plan
 
 Status values: todo, doing, done, blocked, dropped. Cluster phases need Dan's typed approval **and** a GO from the
@@ -120,11 +134,11 @@ rhoai-maas session (see "Cluster rules").
 | P2 | Auth design (W1): threat model per option, Keycloak client definitions, token lifetime and storage in the workbench | `docs/auth-design.md`; opencode adversarial review findings closed | no | done (review folded in; live prototype is P6) |
 | P3 | Client library `wb_openshell` (W2, W8): create/reuse sandbox, run code, fetch results, cleanup, MLflow spans around each sandbox call | Unit tests with a fake gateway pass; `ruff`/`pytest` clean | no | done |
 | P4 | Workbench images (W3): Jupyter and code-server layered with SDK, CA trust for the gateway, pinned versions | `podman build`; image imports `openshell`; no secrets baked in | no | done |
-| P5 | Manifests: Notebook CRs (with MLflow annotation), ImageStreams, NetworkPolicy from the project to the gateway Route, Secrets templates, Keycloak client | yamllint; server-side dry run | dry run | done (offline validation; server dry run not run) |
+| P5 | Manifests: Notebook CRs (with MLflow annotation), ImageStreams, NetworkPolicy from the project to the gateway Route, Secrets templates, Keycloak client | yamllint; server-side dry run | dry run | done (server dry run PASS 2026-12-19) |
 | P6 | Live: workbench creates a sandbox in a test workspace, runs code, gets output; denied egress inside the sandbox is blocked; MaaS call from the loop works | Notebook run log saved; sandbox and PVC removed after | yes | todo |
 | P7 | Live: MLflow trace of an agent run that spans workbench and sandbox | Trace visible under Agent traces | yes | todo |
 | P8 | Live: storage matrix (workbench RWO/RWX, sandbox profiles, S3 sharing; same-namespace gateway variant) | Results table | yes | todo |
-| P9 | Live, lab only: Notebook with `runtimeClassName` (Track 2) in a throwaway project on the Kata node | Behaviour table: kept, stripped or overwritten at each step | yes (Kata node) | todo |
+| P9 | Live, lab only: Notebook with `runtimeClassName` (Track 2) in a throwaway project on the Kata node | Behaviour table: kept, stripped or overwritten at each step | yes (Kata node) | done (`docs/kata-notebook-results.md`) |
 | P10 | Track 3 evaluation write-up | `docs/agent-sandbox-workbench-eval.md` | no | done |
 | P11 | Air-gapped notes: mirror images and SDK wheels; reuse the gallery and pypi-mirror work in `~/workspace/redhat-research/rhoai-airgap-extension-gallery` | Install from mirror with egress blocked | yes | todo |
 | P12 | Docs, security review of the whole flow, publishing decision | Review closed; Dan approves publishing | no | todo |
@@ -192,3 +206,9 @@ repo). Support claims: none of these combinations is documented by Red Hat.
   NetworkPolicy are available to a Notebook directly (Track 2). Read-only `oc explain` shows the cluster's Agent
   Sandbox 0.9.0 (v1beta1) lacks `persistentVolumeClaimRetentionPolicy`, `volumeClaimTemplatesPolicy` and
   claim-level `volumeClaimTemplates`. Reopen only for a warm-pool latency use case.
+- 2026-12-19: Dan: keep the gateways separate. The workbench live tests (P6-P8) get their own test gateway namespace,
+  not the agent repo's P5 test gateway. W4 (shared vs per-project placement within this repo) stays open.
+- 2026-12-19: P5 server dry run PASS (7 objects in a throwaway project). P9 PASS (`docs/kata-notebook-results.md`):
+  on RHOAI 3.5.2 the notebook controller and webhooks keep `runtimeClassName: kata` and a user toleration through
+  create, restart, stop/start and edits; Jupyter, RWO PVC, kube-rbac-proxy and the route work in the Kata VM under
+  restricted-v2. Not tested: a hardware profile with its own tolerations; a dashboard UI save.
