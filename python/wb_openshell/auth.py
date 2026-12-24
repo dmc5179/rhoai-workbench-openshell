@@ -90,8 +90,11 @@ class KubernetesSATokenProvider:
                 "grant_type": "client_credentials",
                 "client_assertion_type": CLIENT_ASSERTION_TYPE,
                 "client_assertion": assertion,
-                "client_id": self._client_id,
             }
+            # RHBK's federated-jwt authenticator finds the client from the
+            # assertion's issuer and subject. Sending client_id makes RHBK
+            # compare it with the JWT sub and reject the request
+            # ("client_id parameter does not match sub claim"; live 2026-12-23).
             if self._audience_hint:
                 form["audience"] = self._audience_hint
             try:

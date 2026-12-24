@@ -135,7 +135,7 @@ rhoai-maas session (see "Cluster rules").
 | P3 | Client library `wb_openshell` (W2, W8): create/reuse sandbox, run code, fetch results, cleanup, MLflow spans around each sandbox call | Unit tests with a fake gateway pass; `ruff`/`pytest` clean | no | done |
 | P4 | Workbench images (W3): Jupyter and code-server layered with SDK, CA trust for the gateway, pinned versions | `podman build`; image imports `openshell`; no secrets baked in | no | done |
 | P5 | Manifests: Notebook CRs (with MLflow annotation), ImageStreams, NetworkPolicy from the project to the gateway Route, Secrets templates, Keycloak client | yamllint; server-side dry run | dry run | done (server dry run PASS 2026-12-19) |
-| P6 | Live: workbench creates a sandbox in a test workspace, runs code, gets output; denied egress inside the sandbox is blocked; MaaS call from the loop works | Notebook run log saved; sandbox and PVC removed after | yes | todo |
+| P6 | Live: workbench creates a sandbox in a test workspace, runs code, gets output; denied egress inside the sandbox is blocked; MaaS call from the loop works | Notebook run log saved; sandbox and PVC removed after | yes | done (live PASS 2026-12-23 with CA workaround; `docs/live-results-2026-12-23.md`; findings 3 and 7 open) |
 | P7 | Live: MLflow trace of an agent run that spans workbench and sandbox | Trace visible under Agent traces | yes | todo |
 | P8 | Live: storage matrix (workbench RWO/RWX, sandbox profiles, S3 sharing; same-namespace gateway variant) | Results table | yes | todo |
 | P9 | Live, lab only: Notebook with `runtimeClassName` (Track 2) in a throwaway project on the Kata node | Behaviour table: kept, stripped or overwritten at each step | yes (Kata node) | done (`docs/kata-notebook-results.md`) |

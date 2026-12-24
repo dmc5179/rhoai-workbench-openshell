@@ -69,7 +69,6 @@ def test_sa_exchange_reloads_assertion_after_cache_margin(tmp_path):
         "grant_type": "client_credentials",
         "client_assertion_type": CLIENT_ASSERTION_TYPE,
         "client_assertion": "assertion-one",
-        "client_id": "workbench-client",
         "audience": "gateway-a",
     }
 

@@ -188,3 +188,11 @@ def test_run_validates_exactly_one_payload(runner):
         runner.run()
     with pytest.raises(ConfigurationError):
         runner.run(["true"], code="pass")
+
+
+def test_generated_sandbox_name_fits_openshell_limit(monkeypatch):
+    from wb_openshell import client as client_module
+
+    monkeypatch.setenv("NB_PREFIX", "/notebook/wb-test-proj/openshell-workbench")
+    name = f"{client_module._name_prefix()}-{'a' * 6}"
+    assert len(name) <= 19

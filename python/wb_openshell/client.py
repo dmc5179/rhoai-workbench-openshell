@@ -51,7 +51,10 @@ def _name_prefix() -> str:
     source = os.environ.get("NB_PREFIX") or socket.gethostname() or "workbench"
     cleaned = re.sub(r"[^a-z0-9-]+", "-", source.casefold()).strip("-")
     cleaned = re.sub(r"-+", "-", cleaned) or "workbench"
-    return cleaned[:40].rstrip("-")
+    # OpenShell 0.1.3 rejects sandbox names over 19 characters ("name exceeds
+    # maximum length", live 2026-12-23). The name is "<prefix>-<6 hex>", so the
+    # prefix gets at most 12.
+    return cleaned[:12].rstrip("-") or "workbench"
 
 
 def _is_timeout(exc: BaseException) -> bool:
