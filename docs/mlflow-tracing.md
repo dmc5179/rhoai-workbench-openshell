@@ -12,6 +12,16 @@
 - `duration_s`
 - `truncated` (meaningful for exec; always false for create and delete)
 
+`sandbox.name` is `<prefix>-<6 hex>`. The prefix is the first 12 characters of `NB_PREFIX` (usually
+`notebook-` plus the start of the namespace) or, without it, of the pod host name (the workbench name). If
+workbench or namespace names identify a person, anyone who can read the MLflow experiment can link sandbox
+activity to them.
+
+When a cell or sandbox step raises, the span is marked `ERROR` with an `error.type` attribute holding only the
+exception class name. The library keeps the exception out of MLflow's span context and re-raises it afterwards,
+so MLflow does not record the exception message or stacktrace (either can contain secrets). The caller still
+gets the original exception.
+
 The tracer does not attach commands, code/stdin, output, tokens, credentials, or environment values. If
 `MLFLOW_TRACKING_URI` is absent or `mlflow` cannot be imported, the parent and child contexts are no-ops and
 sandbox behavior is unchanged.
@@ -36,7 +46,7 @@ assert result.stdout.strip() == "45"
 ```
 
 Keep the parent context outside `runner.run()`: an implicit session performs create, exec, and delete during
-that one call. Do not put credentials in the trace name or in a template name.
+that one call. The trace name must be 1-128 letters, digits, `.`, `_` or `-` (anything else raises `ValueError`). Do not put credentials in the trace name or in a template name.
 
 ## Later live test
 

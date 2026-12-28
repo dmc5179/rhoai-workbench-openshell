@@ -94,3 +94,52 @@ def test_fake_tracer_builds_parent_and_redacted_child(monkeypatch):
     assert marker_key not in rendered
     assert marker_token not in rendered
     assert "MLFLOW_TRACKING_URI" not in rendered
+
+
+def test_exception_message_never_reaches_span(monkeypatch):
+    """MLflow records repr(exc) and the stacktrace; the library must hide both."""
+    spans: list[FakeSpan] = []
+    marker = "MARKER-SECRET-IN-EXCEPTION"
+
+    @contextmanager
+    def start_span(*, name):
+        span = FakeSpan(name, None)
+        span.events = []
+        spans.append(span)
+        try:
+            yield span
+        except BaseException as exc:  # simulate MLflow's exception recording
+            import traceback
+
+            span.events.append(repr(exc))
+            span.events.append("".join(traceback.format_exception(exc)))
+            raise
+
+    monkeypatch.setenv("MLFLOW_TRACKING_URI", "https://mlflow.example.test")
+    monkeypatch.setitem(sys.modules, "mlflow", SimpleNamespace(start_span=start_span))
+
+    try:
+        with notebook_trace(), sandbox_lifecycle_span(
+            step="exec", sandbox="box-a", template=None
+        ):
+            raise KeyError(marker)
+    except KeyError as exc:
+        assert marker in repr(exc)  # caller still sees the real exception
+    else:  # pragma: no cover
+        raise AssertionError("exception was swallowed")
+
+    assert len(spans) == 2
+    for span in spans:
+        assert span.events == []
+        assert span.attributes["error.type"] == "KeyError"
+        assert marker not in repr(vars(span))
+
+
+def test_trace_name_is_validated(monkeypatch):
+    monkeypatch.delenv("MLFLOW_TRACKING_URI", raising=False)
+    import pytest
+
+    with pytest.raises(ValueError), notebook_trace(name="token=abc def"):
+        pass
+    with notebook_trace(name="my.cell-1"):
+        pass
