@@ -49,3 +49,47 @@ namespace (`<gateway-ns>`), workbench in a project namespace (`<project>`), work
    Fix: see P13 (local, live test pending).
 
 Logs: `out/p6/` (not tracked).
+
+## Live 2026-12-28: P15 notebook egress through the in-cluster router
+
+**Result: FAIL on this cluster (design finding).** The default IngressController publishes through an AWS
+Classic load balancer and the router runs with `ROUTER_USE_PROXY_PROTOCOL=true`. From the notebook, TCP to
+`router-internal-default.openshift-ingress.svc:443` connects, but the router resets the TLS ClientHello
+(`ConnectionResetError [Errno 104]`, also with the correct SNI) because it expects a PROXY protocol header
+first. The library's token exchange failed the same way. With the router NetworkPolicy applied, the direct
+load-balancer path was blocked, as intended. Ingress configuration is cluster-owned and was not changed.
+
+The lab was rolled back to the ipBlock overlay with the current load-balancer IPs and without
+`OPENSHELL_GATEWAY_CONNECT_ADDRESS`. With it, the token exchange and sandbox run returned `sum=45` and
+denied egress from the sandbox still gave `rc=7`.
+
+Consequences:
+
+- `connect-address` through `router-internal-default` works only where the router does not require PROXY
+  protocol. Check `ROUTER_USE_PROXY_PROTOCOL` on `deploy/router-default` in `openshift-ingress` first.
+- The ipBlock overlay goes stale when the load-balancer IPs change; they changed when the cluster was
+  resumed on 2026-12-28.
+- Design option, not built: a route-free in-cluster path to the gateway Service. gRPC can keep TLS name
+  pinning to the route host because the passthrough route already presents the gateway's own certificate.
+  It needs the gateway's ingress NetworkPolicy to allow the workbench namespace, and the Keycloak token
+  endpoint still needs a reachable path that presents a certificate valid for its public name.
+
+Logs: `out/p6/p15.log`, `out/p6/p15-ipblock.log` (not tracked).
+
+## Live 2026-12-28: P14 Python in sandboxes
+
+**Result: PASS** with an image change. The gateway administrator created the workload template
+`python-safe` in workspace `wb-test` through the SDK (`SandboxTemplateClient.create`; CLI 0.1.7 has no
+template command), and the notebook ran the library with `OPENSHELL_ALLOWED_TEMPLATES=default,python-safe`.
+
+- First image `ubi9/python-312` (digest-pinned): the sandbox used it (`/opt/app-root/bin/python3`, Python
+  3.12.16, random UID), but `run(code=...)` failed with exit 1: `Fatal Python error: init_import_site ...
+  PermissionError`. The default sandbox filesystem policy does not allow reads of `/opt`, where the image's
+  venv lives. `/usr/bin/python3.12` in the same sandbox printed 45.
+- Template recreated with `ubi9/ubi` (digest-pinned; system `/usr/bin/python3` = 3.9): `run(code=...)`
+  printed `45`.
+- Default image: `run(code=...)` raised `PythonRuntimeUnavailableError` with the template guidance.
+- SDK detail: `TlsConfig(ca_path=...)` needs a `pathlib.Path` in openshell 0.1.3; a string fails with
+  `AttributeError: 'str' object has no attribute 'read_bytes'` (docs example fixed).
+
+Logs: `out/p6/p14.log`, `out/p6/p14-ubi.log` (not tracked).

@@ -32,6 +32,10 @@ selects the whole pod, not an individual container, so the same egress restricti
 `kube-rbac-proxy` sidecar. Browser access or other sidecar behavior can therefore fail if it needs an endpoint
 not listed here; this remains a live P15 check.
 
+**Live 2026-12-28:** routers that require PROXY protocol (the default on AWS Classic load balancers) reset
+direct connections to `router-internal-default`, so the base policy plus `connect-address` does not work there;
+use the ipBlock overlay. See `docs/live-results-2026-12-23.md`.
+
 The policy permits UDP and TCP 5353 to the `openshift-dns` namespace. That namespace/port combination is shown
 by Red Hat for OpenShift egress restrictions (KCS 7127517, "Blocking egress flows ... except for
 openshift-dns and Image Registry", retrieved through OKP 2026-12-28). It also permits TCP 443 to pods in

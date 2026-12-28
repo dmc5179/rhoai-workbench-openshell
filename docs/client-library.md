@@ -52,11 +52,13 @@ The workbench may select an image only through an allowlisted, gateway-administe
 OpenShell administrator creates the template, preferably with a digest-pinned image, and publishes only its name:
 
 ```python
+from pathlib import Path
+
 from openshell import SandboxClient, TlsConfig
 
 client = SandboxClient(
     "<gateway-host>:443",
-    tls=TlsConfig(ca_path="<ca-path>"),
+    tls=TlsConfig(ca_path=Path("<ca-path>")),  # must be a Path in openshell 0.1.3
     bearer_token=token_provider,
 )
 client.sandbox_templates().create(
@@ -65,6 +67,13 @@ client.sandbox_templates().create(
     image="<python-sandbox-image>@sha256:<digest>",
 )
 ```
+
+**Image requirement (live 2026-12-28):** `python3` on the sandbox `PATH` must be usable under the default
+sandbox filesystem policy, which allows reads of `/usr`, `/lib`, `/etc` and similar but not `/opt`.
+`registry.access.redhat.com/ubi9/python-312` fails (`init_import_site ... PermissionError`) because its
+`python3` is a venv under `/opt/app-root`; `registry.access.redhat.com/ubi9/ubi` works (system
+`/usr/bin/python3`, Python 3.9). A Python 3.12 template needs a non-venv image or a policy that reads
+`/opt/app-root`.
 
 `SandboxTemplateClient.create(..., image=...)` is present in the pinned SDK
 (`v0.1.3:python/openshell/sandbox.py:1288-1345`). Add `python-safe` to `OPENSHELL_ALLOWED_TEMPLATES`, then call
