@@ -83,11 +83,11 @@ sandbox filesystem policy, which allows reads of `/usr`, `/lib`, `/etc` and simi
 returns a `StructuredTool` when `langchain-core` is installed and otherwise raises a dependency-specific import
 error. Neither LangChain nor MLflow is a package dependency.
 
-When `MLFLOW_TRACKING_URI` is set and MLflow is importable, each run creates an
-`openshell.sandbox.run` span. Attributes include sandbox, workspace, exit code, duration, truncation, byte
-lengths, and SHA-256 hashes. Code/stdin, stdout, stderr, assertions, and access tokens are never attributes.
-`WB_USER_SELF_REPORTED`, when set, becomes `wb.user.self_reported`; it is explicitly self-reported workbench
-metadata and is not an authenticated user identity.
+When `MLFLOW_TRACKING_URI` is set and MLflow is importable, wrap one cell in
+`wb_openshell.notebook_trace()`. The runner creates child spans for create/readiness, exec, and delete.
+Attributes are limited to sandbox name, selected template, lifecycle step, exit code, duration, and truncation.
+Commands, code/stdin, stdout, stderr, tokens, credentials, and environment values are never attributes. Without
+MLflow or the tracking URI, all tracing contexts are no-ops. See `docs/mlflow-tracing.md`.
 
 ## Environment contract for P5
 

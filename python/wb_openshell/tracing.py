@@ -2,21 +2,16 @@
 
 from __future__ import annotations
 
-import hashlib
 import importlib
 import os
-from collections.abc import Iterator
+from collections.abc import Iterator, Mapping
 from contextlib import contextmanager
 
 
-def _digest(data: bytes) -> str:
-    return hashlib.sha256(data).hexdigest()
-
-
-def _set_attributes(span: object, attributes: dict[str, object]) -> None:
+def _set_attributes(span: object, attributes: Mapping[str, object]) -> None:
     setter = getattr(span, "set_attributes", None)
     if callable(setter):
-        setter(attributes)
+        setter(dict(attributes))
         return
     set_one = getattr(span, "set_attribute", None)
     if callable(set_one):
@@ -25,8 +20,7 @@ def _set_attributes(span: object, attributes: dict[str, object]) -> None:
 
 
 @contextmanager
-def sandbox_run_span(*, workspace: str, sandbox: str, input_data: bytes) -> Iterator[object | None]:
-    """Create an MLflow span only when both MLflow and its tracking URI are present."""
+def _optional_span(name: str, attributes: Mapping[str, object]) -> Iterator[object | None]:
     if not os.environ.get("MLFLOW_TRACKING_URI"):
         yield None
         return
@@ -36,42 +30,49 @@ def sandbox_run_span(*, workspace: str, sandbox: str, input_data: bytes) -> Iter
     except (ImportError, AttributeError):
         yield None
         return
-    with start_span(name="openshell.sandbox.run") as span:
-        attributes: dict[str, object] = {
-            "sandbox": sandbox,
-            "workspace": workspace,
-            "input_bytes": len(input_data),
-            "input_sha256": _digest(input_data),
-        }
-        self_reported = os.environ.get("WB_USER_SELF_REPORTED")
-        if self_reported:
-            attributes["wb.user.self_reported"] = self_reported
+    with start_span(name=name) as span:
         _set_attributes(span, attributes)
         yield span
 
 
-def finish_sandbox_run_span(
+@contextmanager
+def notebook_trace(*, name: str = "openshell.notebook.cell") -> Iterator[object | None]:
+    """Create the parent trace for one notebook cell, or no-op without MLflow."""
+    with _optional_span(name, {"component": "wb_openshell"}) as span:
+        yield span
+
+
+@contextmanager
+def sandbox_lifecycle_span(
+    *, step: str, sandbox: str, template: str | None
+) -> Iterator[object | None]:
+    """Create a child span containing only fixed, non-sensitive lifecycle metadata."""
+    with _optional_span(
+        f"openshell.sandbox.{step}",
+        {
+            "sandbox.name": sandbox,
+            "sandbox.template": template or "default",
+            "sandbox.step": step,
+        },
+    ) as span:
+        yield span
+
+
+def finish_sandbox_lifecycle_span(
     span: object | None,
     *,
     exit_code: int,
     duration_s: float,
     truncated: bool,
-    stdout: str,
-    stderr: str,
 ) -> None:
+    """Attach bounded result metadata; never attach command, content, tokens, or env values."""
     if span is None:
         return
-    stdout_bytes = stdout.encode("utf-8")
-    stderr_bytes = stderr.encode("utf-8")
     _set_attributes(
         span,
         {
             "exit_code": exit_code,
             "duration_s": duration_s,
             "truncated": truncated,
-            "stdout_bytes": len(stdout_bytes),
-            "stdout_sha256": _digest(stdout_bytes),
-            "stderr_bytes": len(stderr_bytes),
-            "stderr_sha256": _digest(stderr_bytes),
         },
     )

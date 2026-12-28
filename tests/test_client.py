@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import sys
+from contextlib import contextmanager
 from dataclasses import dataclass
 from types import SimpleNamespace
 
@@ -16,6 +18,7 @@ from wb_openshell.errors import (
     SandboxTimeoutError,
     TemplateNotAllowedError,
 )
+from wb_openshell.tracing import notebook_trace
 
 
 @dataclass
@@ -96,6 +99,50 @@ def test_session_create_reuse_and_idempotent_delete(runner, fake_client):
     assert fake_client.deleted == [(first.name, True)]
     runner.cleanup()
     assert len(fake_client.deleted) == 1
+
+
+def test_notebook_trace_has_create_exec_delete_children(runner, monkeypatch):
+    spans = []
+    active = []
+
+    class Span:
+        def __init__(self, name):
+            self.name = name
+            self.parent = active[-1].name if active else None
+            self.attributes = {}
+
+        def set_attributes(self, attributes):
+            self.attributes.update(attributes)
+
+    @contextmanager
+    def start_span(*, name):
+        span = Span(name)
+        spans.append(span)
+        active.append(span)
+        try:
+            yield span
+        finally:
+            active.pop()
+
+    monkeypatch.setenv("MLFLOW_TRACKING_URI", "https://mlflow.example.test")
+    monkeypatch.setitem(sys.modules, "mlflow", SimpleNamespace(start_span=start_span))
+    with notebook_trace():
+        result = runner.run(["true"])
+
+    assert result.exit_code == 0
+    assert [span.name for span in spans] == [
+        "openshell.notebook.cell",
+        "openshell.sandbox.create",
+        "openshell.sandbox.exec",
+        "openshell.sandbox.delete",
+    ]
+    for span in spans[1:]:
+        assert span.parent == "openshell.notebook.cell"
+        assert span.attributes["sandbox.name"] == result.sandbox
+        assert span.attributes["sandbox.template"] == "default"
+        assert span.attributes["exit_code"] == 0
+        assert span.attributes["duration_s"] >= 0
+        assert span.attributes["truncated"] is False
 
 
 def test_keep_preserves_until_explicit_cleanup(runner, fake_client):

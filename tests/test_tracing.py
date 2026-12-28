@@ -1,14 +1,21 @@
 from __future__ import annotations
 
+import importlib
 import sys
 from contextlib import contextmanager
 from types import SimpleNamespace
 
-from wb_openshell.tracing import finish_sandbox_run_span, sandbox_run_span
+from wb_openshell.tracing import (
+    finish_sandbox_lifecycle_span,
+    notebook_trace,
+    sandbox_lifecycle_span,
+)
 
 
 class FakeSpan:
-    def __init__(self):
+    def __init__(self, name: str, parent: str | None):
+        self.name = name
+        self.parent = parent
         self.attributes: dict[str, object] = {}
 
     def set_attributes(self, attributes):
@@ -18,49 +25,72 @@ class FakeSpan:
 def test_tracing_is_noop_without_mlflow_tracking_uri(monkeypatch):
     monkeypatch.delenv("MLFLOW_TRACKING_URI", raising=False)
     monkeypatch.delitem(sys.modules, "mlflow", raising=False)
-    with sandbox_run_span(
-        workspace="project-a", sandbox="box", input_data=b"secret"
-    ) as span:
+    with notebook_trace() as parent, sandbox_lifecycle_span(
+        step="exec", sandbox="box", template=None
+    ) as child:
+        assert parent is None
+        assert child is None
+
+
+def test_tracing_is_noop_when_mlflow_is_not_installed(monkeypatch):
+    real_import = importlib.import_module
+
+    def missing_mlflow(name):
+        if name == "mlflow":
+            raise ImportError("not installed")
+        return real_import(name)
+
+    monkeypatch.setenv("MLFLOW_TRACKING_URI", "https://mlflow.example.test")
+    monkeypatch.setattr(importlib, "import_module", missing_mlflow)
+    with notebook_trace() as span:
         assert span is None
 
 
-def test_fake_mlflow_span_contains_metadata_but_not_content(monkeypatch):
+def test_fake_tracer_builds_parent_and_redacted_child(monkeypatch):
     spans: list[FakeSpan] = []
+    active: list[FakeSpan] = []
 
     @contextmanager
     def start_span(*, name):
-        assert name == "openshell.sandbox.run"
-        span = FakeSpan()
+        span = FakeSpan(name, active[-1].name if active else None)
         spans.append(span)
-        yield span
+        active.append(span)
+        try:
+            yield span
+        finally:
+            active.pop()
 
+    marker_key = "MARKER-API-KEY"
+    marker_token = "MARKER-SA-TOKEN"
     monkeypatch.setenv("MLFLOW_TRACKING_URI", "https://mlflow.example.test")
-    monkeypatch.setenv("WB_USER_SELF_REPORTED", "user@example.test")
+    monkeypatch.setenv("OPENAI_API_KEY", marker_key)
+    monkeypatch.setenv("OPENSHELL_ACCESS_TOKEN", marker_token)
     monkeypatch.setitem(sys.modules, "mlflow", SimpleNamespace(start_span=start_span))
-    marker_input = b"MARKER-INPUT-CODE"
-    marker_stdout = "MARKER-STDOUT"
-    marker_stderr = "MARKER-STDERR"
-    with sandbox_run_span(
-        workspace="project-a", sandbox="box-a", input_data=marker_input
-    ) as span:
-        finish_sandbox_run_span(
-            span,
+
+    with notebook_trace(), sandbox_lifecycle_span(
+        step="exec", sandbox="box-a", template="python-safe"
+    ) as child:
+        finish_sandbox_lifecycle_span(
+            child,
             exit_code=2,
             duration_s=1.25,
             truncated=True,
-            stdout=marker_stdout,
-            stderr=marker_stderr,
         )
-    attributes = spans[0].attributes
-    assert attributes["sandbox"] == "box-a"
-    assert attributes["workspace"] == "project-a"
-    assert attributes["exit_code"] == 2
-    assert attributes["duration_s"] == 1.25
-    assert attributes["truncated"] is True
-    assert attributes["wb.user.self_reported"] == "user@example.test"
-    rendered = repr(attributes)
-    assert marker_input.decode() not in rendered
-    assert marker_stdout not in rendered
-    assert marker_stderr not in rendered
-    assert attributes["input_bytes"] == len(marker_input)
-    assert "input_sha256" in attributes
+
+    assert [span.name for span in spans] == [
+        "openshell.notebook.cell",
+        "openshell.sandbox.exec",
+    ]
+    assert spans[1].parent == "openshell.notebook.cell"
+    assert spans[1].attributes == {
+        "sandbox.name": "box-a",
+        "sandbox.template": "python-safe",
+        "sandbox.step": "exec",
+        "exit_code": 2,
+        "duration_s": 1.25,
+        "truncated": True,
+    }
+    rendered = repr([span.attributes for span in spans])
+    assert marker_key not in rendered
+    assert marker_token not in rendered
+    assert "MLFLOW_TRACKING_URI" not in rendered

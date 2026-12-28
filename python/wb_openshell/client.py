@@ -26,7 +26,7 @@ from .errors import (
     SandboxTimeoutError,
     TemplateNotAllowedError,
 )
-from .tracing import finish_sandbox_run_span, sandbox_run_span
+from .tracing import finish_sandbox_lifecycle_span, sandbox_lifecycle_span
 
 _NAME_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,62}\Z")
 _PROTOCOL_RE = re.compile(r"[a-z][a-z0-9_-]{0,31}\Z")
@@ -372,37 +372,48 @@ class SandboxRunner:
         client = self._get_client()
         name = f"{_name_prefix()}-{secrets.token_hex(3)}"
         sdk_spec = _build_sdk_spec(self.spec) if self.spec is not None else None
-        try:
-            if self.template is None:
-                sandbox = client.create(workspace=self.workspace, name=name, spec=sdk_spec)
-            else:
-                sandbox = client.create_from_template(
+        started = time.monotonic()
+        with sandbox_lifecycle_span(step="create", sandbox=name, template=self.template) as span:
+            exit_code = -1
+            try:
+                if self.template is None:
+                    sandbox = client.create(workspace=self.workspace, name=name, spec=sdk_spec)
+                else:
+                    sandbox = client.create_from_template(
+                        workspace=self.workspace,
+                        workload_template=self.template,
+                        name=name,
+                        spec=sdk_spec,
+                    )
+                self._sandbox = sandbox
+                ready = client.wait_ready(
+                    sandbox.name,
                     workspace=self.workspace,
-                    workload_template=self.template,
-                    name=name,
-                    spec=sdk_spec,
+                    timeout_seconds=self.default_timeout,
                 )
-            self._sandbox = sandbox
-            ready = client.wait_ready(
-                sandbox.name,
-                workspace=self.workspace,
-                timeout_seconds=self.default_timeout,
-            )
-            self._sandbox = ready
-            return ready
-        except Exception as exc:
-            if self._sandbox is not None:
-                try:
-                    self._delete()
-                except (SandboxLifecycleError, SandboxTimeoutError):
-                    raise SandboxLifecycleError(
-                        "sandbox readiness and cleanup both failed"
+                self._sandbox = ready
+                exit_code = 0
+                return ready
+            except Exception as exc:
+                if self._sandbox is not None:
+                    try:
+                        self._delete()
+                    except (SandboxLifecycleError, SandboxTimeoutError):
+                        raise SandboxLifecycleError(
+                            "sandbox readiness and cleanup both failed"
+                        ) from exc
+                if _is_timeout(exc):
+                    raise SandboxTimeoutError(
+                        "sandbox did not become ready before its deadline"
                     ) from exc
-            if _is_timeout(exc):
-                raise SandboxTimeoutError(
-                    "sandbox did not become ready before its deadline"
-                ) from exc
-            raise SandboxLifecycleError("sandbox creation or readiness failed") from exc
+                raise SandboxLifecycleError("sandbox creation or readiness failed") from exc
+            finally:
+                finish_sandbox_lifecycle_span(
+                    span,
+                    exit_code=exit_code,
+                    duration_s=time.monotonic() - started,
+                    truncated=False,
+                )
 
     @contextmanager
     def session(self, *, keep: bool = False) -> Iterator[Any]:
@@ -426,16 +437,29 @@ class SandboxRunner:
         if sandbox is None:
             return
         self._sandbox = None
-        try:
-            self._get_client().delete(
-                sandbox.name,
-                workspace=self.workspace,
-                allow_missing=True,
-            )
-        except Exception as exc:
-            if _is_timeout(exc):
-                raise SandboxTimeoutError("sandbox deletion exceeded its deadline") from exc
-            raise SandboxLifecycleError("sandbox deletion failed") from exc
+        started = time.monotonic()
+        with sandbox_lifecycle_span(
+            step="delete", sandbox=sandbox.name, template=self.template
+        ) as span:
+            exit_code = -1
+            try:
+                self._get_client().delete(
+                    sandbox.name,
+                    workspace=self.workspace,
+                    allow_missing=True,
+                )
+                exit_code = 0
+            except Exception as exc:
+                if _is_timeout(exc):
+                    raise SandboxTimeoutError("sandbox deletion exceeded its deadline") from exc
+                raise SandboxLifecycleError("sandbox deletion failed") from exc
+            finally:
+                finish_sandbox_lifecycle_span(
+                    span,
+                    exit_code=exit_code,
+                    duration_s=time.monotonic() - started,
+                    truncated=False,
+                )
 
     def cleanup(self) -> None:
         """Idempotently delete a kept or partially-created sandbox."""
@@ -500,11 +524,11 @@ class SandboxRunner:
     def _execute(self, command: list[str], input_data: bytes, timeout: float) -> RunResult:
         sandbox_name = self._sandbox.name
         started = time.monotonic()
-        with sandbox_run_span(
-            workspace=self.workspace,
-            sandbox=sandbox_name,
-            input_data=input_data,
+        with sandbox_lifecycle_span(
+            step="exec", sandbox=sandbox_name, template=self.template
         ) as span:
+            exit_code = -1
+            truncated = False
             try:
                 raw = self._get_client().exec(
                     sandbox_name,
@@ -514,28 +538,28 @@ class SandboxRunner:
                     timeout_seconds=max(1, math.ceil(timeout)),
                     no_login_shell=True,
                 )
+                exit_code = int(raw.exit_code)
             except Exception as exc:
                 if _is_timeout(exc):
                     raise SandboxTimeoutError("sandbox execution exceeded its deadline") from exc
                 raise SandboxExecutionError("sandbox execution failed") from exc
-            duration = time.monotonic() - started
-            stdout, stderr, truncated = _truncate(
-                str(raw.stdout), str(raw.stderr), self.max_output_bytes
-            )
-            result = RunResult(
-                exit_code=int(raw.exit_code),
-                stdout=stdout,
-                stderr=stderr,
-                truncated=truncated,
-                duration_s=duration,
-                sandbox=sandbox_name,
-            )
-            finish_sandbox_run_span(
-                span,
-                exit_code=result.exit_code,
-                duration_s=result.duration_s,
-                truncated=result.truncated,
-                stdout=result.stdout,
-                stderr=result.stderr,
-            )
-            return result
+            else:
+                duration = time.monotonic() - started
+                stdout, stderr, truncated = _truncate(
+                    str(raw.stdout), str(raw.stderr), self.max_output_bytes
+                )
+                return RunResult(
+                    exit_code=exit_code,
+                    stdout=stdout,
+                    stderr=stderr,
+                    truncated=truncated,
+                    duration_s=duration,
+                    sandbox=sandbox_name,
+                )
+            finally:
+                finish_sandbox_lifecycle_span(
+                    span,
+                    exit_code=exit_code,
+                    duration_s=time.monotonic() - started,
+                    truncated=truncated,
+                )

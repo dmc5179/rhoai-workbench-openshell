@@ -86,7 +86,7 @@ template command), and the notebook ran the library with `OPENSHELL_ALLOWED_TEMP
   3.12.16, random UID), but `run(code=...)` failed with exit 1: `Fatal Python error: init_import_site ...
   PermissionError`. The default sandbox filesystem policy does not allow reads of `/opt`, where the image's
   venv lives. `/usr/bin/python3.12` in the same sandbox printed 45.
-- Template recreated with `ubi9/ubi` (digest-pinned; system `/usr/bin/python3` = 3.9): `run(code=...)`
+- Template recreated with `registry.access.redhat.com/ubi9/ubi@sha256:2d21cd0f4df65ece0483d3c4469887d09070077ebef20efb9f3da67016718096` (system `/usr/bin/python3` = 3.9): `run(code=...)`
   printed `45`.
 - Default image: `run(code=...)` raised `PythonRuntimeUnavailableError` with the template guidance.
 - SDK detail: `TlsConfig(ca_path=...)` needs a `pathlib.Path` in openshell 0.1.3; a string fails with

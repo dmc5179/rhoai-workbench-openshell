@@ -1,0 +1,19 @@
+"""Paste into one approved live-test workbench cell; never prints environment values."""
+
+import importlib.util
+import os
+
+from wb_openshell import from_env, notebook_trace
+
+
+required = ("MLFLOW_TRACKING_URI", "MLFLOW_K8S_INTEGRATION", "MLFLOW_TRACKING_AUTH")
+assert all(os.environ.get(name) for name in required), "MLflow workbench injection is incomplete"
+assert importlib.util.find_spec("mlflow") is not None, "MLflow is not installed in the workbench image"
+
+runner = from_env(template="python-safe")
+with notebook_trace(name="openshell.workbench.live-test"):
+    result = runner.run(code="print(45)")
+
+assert result.exit_code == 0
+assert result.stdout.strip() == "45"
+print("MLFLOW-TRACE-CELL-OK")

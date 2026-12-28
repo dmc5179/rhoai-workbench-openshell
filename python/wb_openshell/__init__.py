@@ -15,6 +15,7 @@ from .errors import (
     WbOpenShellError,
 )
 from .tools import run_python
+from .tracing import notebook_trace
 
 __version__ = "0.1.0"
 
@@ -37,5 +38,6 @@ __all__ = [
     "WbOpenShellError",
     "__version__",
     "from_env",
+    "notebook_trace",
     "run_python",
 ]
