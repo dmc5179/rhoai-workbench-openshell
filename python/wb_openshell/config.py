@@ -6,7 +6,7 @@ import os
 from collections.abc import Mapping
 
 from .auth import KubernetesSATokenProvider, StaticAccessTokenProvider
-from .client import SandboxRunner
+from .client import SandboxRunner, SandboxSpec
 from .errors import ConfigurationError
 
 
@@ -21,6 +21,7 @@ def from_env(
     env: Mapping[str, str] | None = None,
     *,
     template: str | None = None,
+    spec: SandboxSpec | None = None,
     sdk_client_factory: object | None = None,
 ) -> SandboxRunner:
     """Build a runner from the stable P5 environment-variable contract."""
@@ -52,6 +53,7 @@ def from_env(
         ca_path=values.get("OPENSHELL_GATEWAY_CA") or None,
         template=template,
         allowed_templates=allowed,
+        spec=spec,
         connect_address=connect_address,
         sdk_client_factory=sdk_client_factory,  # type: ignore[arg-type]
     )
