@@ -15,6 +15,7 @@ from urllib.parse import urlsplit
 
 import httpx
 
+from ._routing import AuthorityRoutingTransport
 from .errors import AuthenticationError, ConfigurationError, RefreshTokenRejectedError
 
 CLIENT_ASSERTION_TYPE = "urn:ietf:params:oauth:client-assertion-type:jwt-bearer"
@@ -40,6 +41,7 @@ class KubernetesSATokenProvider:
         audience_hint: str | None = None,
         verify: str | os.PathLike[str] | bool = True,
         refresh_margin: float = 30,
+        connect_address: str | None = None,
         *,
         allow_insecure_for_tests: bool = False,
         transport: httpx.BaseTransport | None = None,
@@ -63,7 +65,16 @@ class KubernetesSATokenProvider:
         self._lock = threading.Lock()
         self._access_token: str | None = None
         self._refresh_at = 0.0
-        self._client = httpx.Client(verify=_httpx_verify(verify), transport=transport, timeout=15.0)
+        verified = _httpx_verify(verify)
+        if connect_address:
+            transport = AuthorityRoutingTransport(
+                connect_address,
+                allowed_host=parsed.hostname or "",
+                allowed_port=parsed.port or (443 if parsed.scheme == "https" else 80),
+                verify=verified,
+                transport=transport,
+            )
+        self._client = httpx.Client(verify=verified, transport=transport, timeout=15.0)
 
     def __repr__(self) -> str:
         return (

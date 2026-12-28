@@ -27,12 +27,14 @@ def from_env(
     values = os.environ if env is None else env
     endpoint = _required(values, "OPENSHELL_ENDPOINT")
     workspace = _required(values, "OPENSHELL_WORKSPACE")
+    connect_address = values.get("OPENSHELL_GATEWAY_CONNECT_ADDRESS", "").strip() or None
     mode = values.get("OPENSHELL_AUTH_MODE", "sa").strip().casefold()
     if mode == "sa":
         provider = KubernetesSATokenProvider(
             token_url=_required(values, "OPENSHELL_TOKEN_URL"),
             client_id=_required(values, "OPENSHELL_CLIENT_ID"),
             sa_token_path=values.get("OPENSHELL_SA_TOKEN_PATH", "/var/run/secrets/openshell/token"),
+            connect_address=connect_address,
         )
     elif mode == "static":
         provider = StaticAccessTokenProvider(path=_required(values, "OPENSHELL_STATIC_TOKEN_FILE"))
@@ -50,5 +52,6 @@ def from_env(
         ca_path=values.get("OPENSHELL_GATEWAY_CA") or None,
         template=template,
         allowed_templates=allowed,
+        connect_address=connect_address,
         sdk_client_factory=sdk_client_factory,  # type: ignore[arg-type]
     )

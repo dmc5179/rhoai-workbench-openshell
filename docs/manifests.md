@@ -14,6 +14,8 @@ support statement.
 | `manifests/imagestreams` | Dashboard-visible custom Jupyter and code-server images | Cluster admin for `redhat-ods-applications` |
 | Project namespace label | Allows the project through the gateway ingress policy | Project/namespace administrator |
 | `manifests/gateway-networkpolicy` | Adds workbench and OpenShift router ingress on only the gateway gRPC port | Gateway namespace administrator |
+| `manifests/notebook-egress/base` | Restricts the selected Notebook pod to OpenShift DNS and the in-cluster default router | Data science project editor |
+| `manifests/notebook-egress/overlays/ipblock` | Fragile fallback using documentation-only router CIDRs that must be replaced | Data science project editor |
 | `keycloak/kubernetes-idp.json` | Pins the captured cluster issuer to one Kubernetes IdP | Keycloak realm administrator |
 | `keycloak/client-openshell-wb.json.tmpl` | Per-project O2 client, SA-subject binding, and one gateway audience | Keycloak realm administrator |
 | `scripts/gateway-workspace-member.sh` | Prints the project-identity workspace membership command | OpenShell gateway administrator |
@@ -22,6 +24,40 @@ The gateway policy complements the platform repository's SR-07 policy; it does n
 gateway pod labels with `oc get pod -n <gateway-ns> --show-labels`, then replace the selector and named gRPC port.
 Label each approved client project `openshell.io/workbench-client=true`. Route traffic also needs the separate
 router namespace rule included in the policy.
+
+## Notebook egress and in-cluster router connection (P15)
+
+The base egress policy selects the Notebook pod label `app: openshell-workbench`. Kubernetes NetworkPolicy
+selects the whole pod, not an individual container, so the same egress restriction applies to the injected
+`kube-rbac-proxy` sidecar. Browser access or other sidecar behavior can therefore fail if it needs an endpoint
+not listed here; this remains a live P15 check.
+
+The policy permits UDP and TCP 5353 to the `openshift-dns` namespace. That namespace/port combination is shown
+by Red Hat for OpenShift egress restrictions (KCS 7127517, "Blocking egress flows ... except for
+openshift-dns and Image Registry", retrieved through OKP 2026-12-28). It also permits TCP 443 to pods in
+`openshift-ingress` carrying
+`ingresscontroller.operator.openshift.io/deployment-ingresscontroller: default`. The pod label is
+Checked read-only on the lab cluster (2026-12-28): `router-internal-default` selects exactly these pods (container port 443, not host-network). Check it on your cluster before apply. Red Hat KCS 6115261 confirms the
+`router-internal-default` target is in `openshift-ingress`, but does not document this pod label.
+
+The client ConfigMap sets `OPENSHELL_GATEWAY_CONNECT_ADDRESS` to
+`router-internal-default.openshift-ingress.svc:443`. `OPENSHELL_ENDPOINT` and `OPENSHELL_TOKEN_URL` retain their
+public Route hosts; the library changes only the TCP target and keeps each public host for gRPC authority, HTTP
+Host, TLS SNI, and certificate verification. This avoids the external-load-balancer path observed in P6, but the
+service name and both routed client paths are **UNVERIFIED live**. See `docs/client-library.md` for the
+version-pinned SDK limitation.
+
+The ConfigMap `connect-address` value and its `OPENSHELL_GATEWAY_CONNECT_ADDRESS` environment variable are
+security-relevant routing configuration. TLS name pinning remains meaningful only when the public Route is a
+passthrough Route that presents the gateway's own certificate. Keep this ConfigMap administrator-owned: a user
+with `edit` in the project can otherwise change it. Use the `manifests/notebook-egress` policy with the internal
+router path so the workbench cannot choose an arbitrary network destination.
+
+The `ipblock` overlay ships TEST-NET placeholder CIDRs from the RFC 5737 documentation ranges and replaces only
+the router destination. It is deliberately fragile: replace every placeholder with the current external router
+load-balancer `/32` values before use, and expect to update them when the load balancer changes. Route-host egress
+through external load-balancer addresses and the failure of a router namespace selector on that path were
+measured in P6 (`docs/live-results-2026-12-23.md`, finding 6), not taken from Red Hat documentation.
 
 RHOAI creates a service account with the Notebook name and selects it when it creates the Pod; the Notebook
 template therefore does not set `serviceAccountName`. The dedicated assertion token is mounted at

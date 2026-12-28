@@ -1,11 +1,12 @@
 """RHOAI workbench client for policy-controlled OpenShell execution."""
 
 from .auth import KubernetesSATokenProvider, StaticAccessTokenProvider
-from .client import RunResult, SandboxRunner
+from .client import NetworkEndpoint, NetworkPolicyRule, RunResult, SandboxRunner, SandboxSpec
 from .config import from_env
 from .errors import (
     AuthenticationError,
     ConfigurationError,
+    PythonRuntimeUnavailableError,
     RefreshTokenRejectedError,
     SandboxExecutionError,
     SandboxLifecycleError,
@@ -21,11 +22,15 @@ __all__ = [
     "AuthenticationError",
     "ConfigurationError",
     "KubernetesSATokenProvider",
+    "NetworkEndpoint",
+    "NetworkPolicyRule",
+    "PythonRuntimeUnavailableError",
     "RefreshTokenRejectedError",
     "RunResult",
     "SandboxExecutionError",
     "SandboxLifecycleError",
     "SandboxRunner",
+    "SandboxSpec",
     "SandboxTimeoutError",
     "StaticAccessTokenProvider",
     "TemplateNotAllowedError",

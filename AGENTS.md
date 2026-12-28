@@ -142,6 +142,9 @@ rhoai-maas session (see "Cluster rules").
 | P10 | Track 3 evaluation write-up | `docs/agent-sandbox-workbench-eval.md` | no | done |
 | P11 | Air-gapped notes: mirror images and SDK wheels; reuse the gallery and pypi-mirror work in `~/workspace/redhat-research/rhoai-airgap-extension-gallery` | Install from mirror with egress blocked | yes | todo |
 | P12 | Docs, security review of the whole flow, publishing decision | Review closed; Dan approves publishing | no | todo |
+| P13 | Library: `SandboxRunner` takes an optional `SandboxSpec` (providers, network policy with enforcement and access preset, environment) so the MaaS call needs no direct SDK code (live 2026-12-23 finding 7) | Unit tests; live MaaS call through the library | yes (live) | local implementation done; live test pending |
+| P14 | Python in sandboxes: `run(code=...)` needs an image with `python3` (the default RHOAI sandbox image has none); workload template or own image, and notebook 01 fails visibly on a non-zero exit (finding 3) | Unit tests; notebook prints 45 live | yes (live) | local implementation done; live test pending |
+| P15 | Notebook egress NetworkPolicy shipped in manifests; prefer the in-cluster router service (`router-internal-default.openshift-ingress.svc`, gateway hostname kept for TLS) over load-balancer IP blocks (finding 6) | kubeconform; live token exchange and sandbox run with egress locked down | yes (live) | local implementation done; live test pending |
 
 ## Out of scope
 
@@ -212,3 +215,6 @@ repo). Support claims: none of these combinations is documented by Red Hat.
   on RHOAI 3.5.2 the notebook controller and webhooks keep `runtimeClassName: kata` and a user toleration through
   create, restart, stop/start and edits; Jupyter, RWO PVC, kube-rbac-proxy and the route work in the Kata VM under
   restricted-v2. Not tested: a hardware profile with its own tolerations; a dashboard UI save.
+- 2026-12-28: P13-P15 local implementation done: validated sandbox specs and Python-template failures, notebook
+  egress policy plus internal-router authority routing, and notebook/docs updates. Offline tests pass; live gateway,
+  token exchange, MaaS, Python-template, and locked-down egress checks remain pending.

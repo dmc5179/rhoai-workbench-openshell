@@ -2,10 +2,10 @@
 # access-token key; never put token data in this repository.
 ---
 - op: replace
-  path: /spec/template/spec/containers/0/env/6/value
+  path: /spec/template/spec/containers/0/env/7/value
   value: static
 - op: replace
-  path: /spec/template/spec/containers/0/env/7/value
+  path: /spec/template/spec/containers/0/env/8/value
   value: /var/run/secrets/openshell-static/access-token
 - op: remove
   path: /spec/template/spec/containers/0/volumeMounts/2

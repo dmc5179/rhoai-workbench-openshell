@@ -4,9 +4,15 @@ from dataclasses import dataclass
 from types import SimpleNamespace
 
 import pytest
-from wb_openshell.client import SandboxRunner
+from wb_openshell.client import (
+    NetworkEndpoint,
+    NetworkPolicyRule,
+    SandboxRunner,
+    SandboxSpec,
+)
 from wb_openshell.errors import (
     ConfigurationError,
+    PythonRuntimeUnavailableError,
     SandboxTimeoutError,
     TemplateNotAllowedError,
 )
@@ -21,6 +27,7 @@ class FakeSandbox:
 class FakeSandboxClient:
     def __init__(self):
         self.created: list[tuple[str, str, str | None]] = []
+        self.created_specs: list[object] = []
         self.waited: list[tuple[str, float]] = []
         self.deleted: list[tuple[str, bool]] = []
         self.exec_calls: list[dict[str, object]] = []
@@ -29,12 +36,14 @@ class FakeSandboxClient:
         self.wait_error: Exception | None = None
         self.closed = False
 
-    def create(self, *, workspace, name):
+    def create(self, *, workspace, name, spec=None):
         self.created.append((workspace, name, None))
+        self.created_specs.append(spec)
         return FakeSandbox(name)
 
-    def create_from_template(self, *, workspace, workload_template, name):
+    def create_from_template(self, *, workspace, workload_template, name, spec=None):
         self.created.append((workspace, name, workload_template))
+        self.created_specs.append(spec)
         return FakeSandbox(name)
 
     def wait_ready(self, name, *, workspace, timeout_seconds):
@@ -172,6 +181,162 @@ def test_template_allowlist_is_enforced_before_client_creation(fake_client):
     with approved.session():
         pass
     assert fake_client.created[0][2] == "approved"
+
+
+def test_validated_spec_is_translated_for_template_creation(fake_client):
+    spec = SandboxSpec(
+        providers=("maas",),
+        environment={"OPENAI_BASE_URL": "https://maas.example.test/llm/model/v1"},
+        network_policies=(
+            NetworkPolicyRule(
+                name="maas_api",
+                endpoints=(
+                    NetworkEndpoint(
+                        host="maas.example.test",
+                        port=443,
+                        protocol="rest",
+                        enforcement="enforce",
+                        access="read_write",
+                    ),
+                ),
+                binaries=("/usr/bin/curl",),
+            ),
+        ),
+    )
+    runner = SandboxRunner(
+        "https://gateway.example.test",
+        "project-a",
+        lambda: "token",
+        template="python-safe",
+        allowed_templates=("python-safe",),
+        spec=spec,
+        sdk_client_factory=lambda *_args, **_kwargs: fake_client,
+    )
+    with runner.session():
+        pass
+
+    sdk_spec = fake_client.created_specs[0]
+    assert list(sdk_spec.providers) == ["maas"]
+    assert dict(sdk_spec.environment) == {
+        "OPENAI_BASE_URL": "https://maas.example.test/llm/model/v1"
+    }
+    rule = sdk_spec.policy.network_policies["maas_api"]
+    assert rule.name == "maas_api"
+    assert rule.endpoints[0].host == "maas.example.test"
+    assert rule.endpoints[0].port == 443
+    assert rule.endpoints[0].protocol == "rest"
+    assert rule.endpoints[0].enforcement == 1
+    assert rule.endpoints[0].access == 2
+    assert rule.binaries[0].path == "/usr/bin/curl"
+
+
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [
+        ("host", "https://maas.example.test/path"),
+        ("host", "*.example.test"),
+        ("host", "169.254.169.254"),
+        ("host", "169.254.1.1"),
+        ("host", "fe80::1"),
+        ("host", "127.0.0.1"),
+        ("host", "::1"),
+        ("host", "0.0.0.0"),
+        ("host", "::"),
+        ("port", 0),
+        ("port", 65536),
+        ("binary", "usr/bin/curl"),
+        ("binary", "/a/../bin/sh"),
+    ],
+)
+def test_network_spec_rejects_unbounded_values(field, value):
+    endpoint_args = {
+        "host": "maas.example.test",
+        "port": 443,
+        "protocol": "rest",
+        "access": "read_only",
+    }
+    binaries = ("/usr/bin/curl",)
+    if field == "binary":
+        binaries = (value,)
+    else:
+        endpoint_args[field] = value
+    with pytest.raises(ConfigurationError):
+        NetworkPolicyRule(
+            name="maas_api",
+            endpoints=(NetworkEndpoint(**endpoint_args),),
+            binaries=binaries,
+        )
+
+
+def test_rest_endpoint_requires_access_preset():
+    with pytest.raises(ConfigurationError, match="requires an access preset"):
+        NetworkEndpoint(host="maas.example.test", port=443, protocol="rest")
+
+
+def test_code_run_reports_missing_python_runtime(runner, fake_client):
+    fake_client.result = SimpleNamespace(
+        exit_code=127,
+        stdout="",
+        stderr="sh: python3: command not found\n",
+    )
+    with pytest.raises(PythonRuntimeUnavailableError, match="workload template with Python"):
+        runner.run(code="print(45)")
+    assert len(fake_client.deleted) == 1
+
+
+def test_routed_sdk_adapter_sets_connect_target_and_public_authority(monkeypatch):
+    import openshell.sandbox as sdk
+    from wb_openshell import _sdk_adapter
+
+    calls: dict[str, object] = {}
+
+    class FakeGrpc:
+        @staticmethod
+        def ssl_channel_credentials(**kwargs):
+            calls["credentials"] = kwargs
+            return "credentials"
+
+        @staticmethod
+        def secure_channel(target, credentials, options):
+            calls["secure_channel"] = (target, credentials, options)
+            return "channel"
+
+        @staticmethod
+        def intercept_channel(channel, _interceptor):
+            return channel
+
+    monkeypatch.setattr(_sdk_adapter, "version", lambda _name: "0.1.3")
+    monkeypatch.setattr(sdk, "grpc", FakeGrpc)
+    monkeypatch.setattr(sdk, "_normalize_bearer", lambda _token: None)
+    monkeypatch.setattr(sdk, "_error_mapping_channel", lambda channel: channel)
+    monkeypatch.setattr(
+        sdk,
+        "openshell_pb2_grpc",
+        SimpleNamespace(OpenShellStub=lambda channel: ("stub", channel)),
+    )
+    client = _sdk_adapter.create_routed_sandbox_client(
+        authority="gateway.example.test:443",
+        connect_address="router-internal-default.openshift-ingress.svc:443",
+        tls=SimpleNamespace(ca_path=None, key_path=None, cert_path=None),
+        bearer_token=None,
+        timeout=7,
+    )
+
+    assert calls["secure_channel"] == (
+        "router-internal-default.openshift-ingress.svc:443",
+        "credentials",
+        (
+            ("grpc.ssl_target_name_override", "gateway.example.test"),
+            ("grpc.default_authority", "gateway.example.test"),
+        ),
+    )
+    assert client._endpoint == "gateway.example.test:443"
+    assert client._timeout == 7
+    assert calls["credentials"] == {
+        "root_certificates": None,
+        "private_key": None,
+        "certificate_chain": None,
+    }
 
 
 @pytest.mark.parametrize(

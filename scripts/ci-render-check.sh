@@ -69,6 +69,9 @@ for file in "${kustomizations[@]}"; do
   if ! "${KUSTOMIZE[@]}" "$target" >"$output" 2>"$log"; then
     cat "$log" >&2
     record "kustomize:$target" FAIL "render failed"
+  elif [[ $target != manifests/notebook-egress/overlays/ipblock ]] &&
+    grep -Eq '(^|[^0-9])(192\.0\.2|198\.51\.100|203\.0\.113)\.[0-9]{1,3}/(24|32)([^0-9]|$)' "$output"; then
+    record "kustomize:$target" FAIL "render contains a TEST-NET placeholder CIDR"
   elif ! validate_rendered "$output" >"$log" 2>&1; then
     cat "$log" >&2
     record "kustomize:$target" FAIL "schema validation failed"

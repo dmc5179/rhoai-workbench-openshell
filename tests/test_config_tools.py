@@ -15,6 +15,7 @@ def test_from_env_static_contract(tmp_path):
             "OPENSHELL_AUTH_MODE": "static",
             "OPENSHELL_STATIC_TOKEN_FILE": str(token),
             "OPENSHELL_GATEWAY_CA": "/etc/pki/custom.pem",
+            "OPENSHELL_GATEWAY_CONNECT_ADDRESS": "router-internal-default.openshift-ingress.svc:443",
             "OPENSHELL_ALLOWED_TEMPLATES": "python-safe, data-readonly",
         },
         template="python-safe",
@@ -23,6 +24,7 @@ def test_from_env_static_contract(tmp_path):
     assert isinstance(runner.token_provider, StaticAccessTokenProvider)
     assert runner.token_provider() == "opaque-access"
     assert runner.allowed_templates == {"python-safe", "data-readonly"}
+    assert runner.connect_address == "router-internal-default.openshift-ingress.svc:443"
 
 
 def test_run_python_delegates_code():

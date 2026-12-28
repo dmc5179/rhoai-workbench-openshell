@@ -7,6 +7,7 @@ import warnings
 
 import httpx
 import pytest
+from wb_openshell._routing import AuthorityRoutingTransport
 from wb_openshell.auth import (
     CLIENT_ASSERTION_TYPE,
     KubernetesSATokenProvider,
@@ -71,6 +72,51 @@ def test_sa_exchange_reloads_assertion_after_cache_margin(tmp_path):
         "client_assertion": "assertion-one",
         "audience": "gateway-a",
     }
+
+
+def test_sa_exchange_routes_tcp_but_preserves_host_and_sni(tmp_path):
+    assertion_file = tmp_path / "token"
+    assertion_file.write_text("assertion")
+    captured: list[httpx.Request] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        captured.append(request)
+        return httpx.Response(200, json={"access_token": "access", "expires_in": 60})
+
+    provider = KubernetesSATokenProvider(
+        "https://idp.example.test/realms/lab/token",
+        "client",
+        assertion_file,
+        connect_address="router-internal-default.openshift-ingress.svc:443",
+        transport=httpx.MockTransport(handler),
+    )
+    assert provider() == "access"
+    assert captured[0].url.host == "router-internal-default.openshift-ingress.svc"
+    assert captured[0].headers["host"] == "idp.example.test"
+    assert captured[0].extensions["sni_hostname"] == "idp.example.test"
+
+
+@pytest.mark.parametrize(
+    "url",
+    ["https://other.example.test/token", "https://idp.example.test:8443/token"],
+)
+def test_authority_routing_rejects_unexpected_host_or_port(url):
+    called = False
+
+    def handler(_request: httpx.Request) -> httpx.Response:
+        nonlocal called
+        called = True
+        return httpx.Response(200)
+
+    transport = AuthorityRoutingTransport(
+        "router-internal-default.openshift-ingress.svc:443",
+        allowed_host="idp.example.test",
+        allowed_port=443,
+        transport=httpx.MockTransport(handler),
+    )
+    with pytest.raises(ConfigurationError, match="authority differs"):
+        transport.handle_request(httpx.Request("POST", url))
+    assert not called
 
 
 def test_sa_exchange_http_error_does_not_leak_tokens(tmp_path, caplog):

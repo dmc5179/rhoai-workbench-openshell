@@ -30,6 +30,7 @@ namespace (`<gateway-ns>`), workbench in a project namespace (`<project>`), work
 3. **The default RHOAI sandbox image has no `python3`.** `SandboxRunner.run(code=...)` sends code to `python3 -`
    and gets exit 127 there, and notebook 01 printed nothing instead of failing. Either use a sandbox image with
    Python (a workload template) or run argv commands; the notebook should check `exit_code`. Open.
+   Fix: see P14 (local, live test pending).
 4. **Gateway CA for the client.** The passthrough route presents the gateway's own certificate (`CN=openshell-server`,
    issuer `openshell-ca`), not the ingress CA. The workbench CA ConfigMap must hold the gateway CA (public cert; the
    CLI stores it as `mtls/ca.crt`) plus the ingress CA for Keycloak.
@@ -40,9 +41,11 @@ namespace (`<gateway-ns>`), workbench in a project namespace (`<project>`), work
    `ipBlock` /32s for the router load balancer IPs (fragile if they rotate). Sturdier: point the client at
    `router-internal-default.openshift-ingress.svc` with the right SNI/Host and allow that namespace (not tested).
    The policy also covers the `kube-rbac-proxy` sidecar, so browser access through it may fail with egress locked down.
+   Fix: see P15 (local, live test pending).
 7. **The library can't attach providers or policy.** `SandboxRunner` calls `create(workspace, name)` only; the
    MaaS check used the SDK directly with a `SandboxSpec` (`providers`, `policy` with
    `NETWORK_ENFORCEMENT_MODE_ENFORCE` and `NETWORK_ACCESS_PRESET_READ_WRITE`; L7 `rest` needs an access preset or
    rules). Add spec support to the library. Open.
+   Fix: see P13 (local, live test pending).
 
 Logs: `out/p6/` (not tracked).

@@ -5,7 +5,9 @@ metadata:
   name: openshell-client
 data:
   endpoint: "https://openshell.<apps-domain>:443"
+  connect-address: "router-internal-default.openshift-ingress.svc:443"
   workspace: "<project>"
   token-url: "<realm-issuer-url>/protocol/openid-connect/token"
   client-id: "openshell-wb-<project>"
   allowed-templates: "<sandbox-template>"
+  python-template: "<python-sandbox-template>"

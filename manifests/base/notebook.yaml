@@ -31,6 +31,11 @@ spec:
                 configMapKeyRef:
                   name: openshell-client
                   key: workspace
+            - name: OPENSHELL_GATEWAY_CONNECT_ADDRESS
+              valueFrom:
+                configMapKeyRef:
+                  name: openshell-client
+                  key: connect-address
             - name: OPENSHELL_GATEWAY_CA
               value: /etc/openshell/ca/ca.crt
             - name: OPENSHELL_TOKEN_URL
@@ -54,6 +59,11 @@ spec:
                 configMapKeyRef:
                   name: openshell-client
                   key: allowed-templates
+            - name: OPENSHELL_CODE_TEMPLATE
+              valueFrom:
+                configMapKeyRef:
+                  name: openshell-client
+                  key: python-template
           volumeMounts:
             - name: workbench
               mountPath: /opt/app-root/src

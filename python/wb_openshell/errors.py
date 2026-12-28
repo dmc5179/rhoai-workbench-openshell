@@ -29,5 +29,9 @@ class SandboxExecutionError(WbOpenShellError):
     """A sandbox command failed before returning an exit result."""
 
 
+class PythonRuntimeUnavailableError(SandboxExecutionError):
+    """A code run selected a sandbox image without a Python runtime."""
+
+
 class SandboxTimeoutError(SandboxExecutionError):
     """A bounded sandbox operation exceeded its deadline."""
