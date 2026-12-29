@@ -98,7 +98,8 @@ python3.12 -m pip wheel --no-deps --no-cache-dir \
   --wheel-dir out/wheels ./python
 python3.12 -m pip download --require-hashes --only-binary=:all: \
   --implementation cp --python-version 312 --abi cp312 \
-  --platform manylinux2014_x86_64 --dest out/wheels \
+  --platform manylinux2014_x86_64 --platform manylinux_2_28_x86_64 \
+  --dest out/wheels \
   --requirement python/requirements-airgap.txt
 python3.12 -m pip hash out/wheels/wb_openshell-0.1.0-*.whl
 ```
@@ -111,6 +112,45 @@ Running that script unchanged in the air gap is **UNVERIFIED** and will fail whe
 On the disconnected build host, the Containerfiles copy `out/wheels/*.whl` and install with
 `--no-index --find-links=/tmp/wheels` (`images/jupyter/Containerfile:12-15` and
 `images/code-server/Containerfile:12-15`). This is the preferred immutable-image path.
+
+### Local offline-install verification (2026-12-29)
+
+The CPython 3.12 Linux x86_64 closure was verified locally from base commit `75c8a04`. All 12 locked
+dependencies resolved as binary wheels; no package required an sdist or lacked a matching hash. Building
+`wb-openshell` produced one additional pure-Python wheel, for 13 files total in the wheelhouse.
+
+The connected download and local build used:
+
+```console
+mkdir -p out/wheels-test
+python -m pip download --require-hashes \
+  --requirement python/requirements-airgap.txt --only-binary=:all: \
+  --platform manylinux2014_x86_64 --platform manylinux_2_28_x86_64 \
+  --python-version 312 --implementation cp --dest out/wheels-test
+python -m pip wheel --no-deps --no-cache-dir \
+  --wheel-dir out/wheels-test ./python
+ls out/wheels-test | wc -l
+```
+
+Installation was then tested with networking disabled in
+`registry.access.redhat.com/ubi9/python-312@sha256:a35f8ad270a22b2e2ca01d7bd10919caeb540518b412354f2933b30d04e91423`:
+
+```console
+podman run --rm --network none \
+  -v "$PWD/out/wheels-test:/wheels:ro,Z" \
+  -v "$PWD/python/requirements-airgap.txt:/requirements-airgap.txt:ro,Z" \
+  registry.access.redhat.com/ubi9/python-312 \
+  bash -lc 'pip install --no-index --find-links /wheels --require-hashes \
+    -r /requirements-airgap.txt && \
+    pip install --no-index --find-links /wheels --no-deps wb_openshell && \
+    pip check && \
+    python -c "import wb_openshell, openshell; print(wb_openshell.__all__[:5])"'
+```
+
+The two installs succeeded without network access, `pip check` reported no broken requirements, and the import
+printed the first five public symbols. This verifies the standalone wheelhouse installation mechanism locally.
+Building or running the derived RHOAI images in a disconnected site, serving the closure from an internal index,
+and all live or cluster checks remain **UNVERIFIED**.
 
 ### Internal index or standalone wheelhouse
 
