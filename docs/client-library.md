@@ -81,7 +81,9 @@ sandbox filesystem policy, which allows reads of `/usr`, `/lib`, `/etc` and simi
 
 `wb_openshell.run_python(code, runner=None)` is the plain helper. `wb_openshell.tools.langchain_tool(runner)`
 returns a `StructuredTool` when `langchain-core` is installed and otherwise raises a dependency-specific import
-error. Neither LangChain nor MLflow is a package dependency.
+error. Neither LangChain nor MLflow is a core package dependency. See the
+[LangGraph workbench example](langgraph-example.md) for an agent loop that calls MaaS from the workbench and
+runs generated Python through this tool in an OpenShell sandbox.
 
 When `MLFLOW_TRACKING_URI` is set and MLflow is importable, wrap one cell in
 `wb_openshell.notebook_trace()`. The runner creates child spans for create/readiness, exec, and delete.

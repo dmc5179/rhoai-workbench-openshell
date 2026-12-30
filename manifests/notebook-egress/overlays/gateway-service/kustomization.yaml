@@ -1,0 +1,8 @@
+# Unapplied design: direct workbench egress to gateway and Keycloak Services.
+---
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - ../../base
+patches:
+  - path: gateway-service-patch.yaml

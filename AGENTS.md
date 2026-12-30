@@ -1,6 +1,6 @@
 # rhoai-workbench-openshell: plan and working rules
 
-Local git repo, created 2026-12-18. Not published anywhere yet. This file is the plan of record: update the
+Git repo created 2026-12-18, published at `github.com/dmc5179/rhoai-workbench-openshell`. This file is the plan of record: update the
 status table and the decision log as work lands. `CLAUDE.md` imports this file.
 
 ## Goal
@@ -72,18 +72,18 @@ workbench pod (data science project)            gateway namespace
   MLflow tracing (SA token) ──► RHOAI MLflow
 ```
 
-Open design decisions:
+Design decisions (recorded 2026-12-30 from what P3-P15 built and tested; W4, W5 and W7 still have open parts):
 
 | ID | Decision | Options | Recommendation | Status |
 |---|---|---|---|---|
-| W1 | Sign-in from a pod | See `docs/auth-design.md` (O1-O7) | O2: per-project Keycloak client authenticated with the workbench Kubernetes SA token (RHBK 26.6 "Signed JWT - Federated"); O3 access-token paste for per-user labs | proposed (reviewed) |
-| W2 | Client | Upstream Python SDK vs CLI in the image vs a thin gRPC client | SDK, pinned to the gateway version (0.1.3); CLI as fallback for SSH/port-forward | open |
-| W3 | Where the client comes from | Custom workbench image (ImageStream in `redhat-ods-applications`) vs `pip install` at runtime | Custom image layered on the RHOAI Jupyter and code-server images; air-gap friendly | open |
-| W4 | Gateway placement | Gateway in each data science project vs one shared gateway namespace; gateway `workspace_mode` `shared` (all sandboxes in one namespace) vs `operator` (sandboxes in pre-existing namespaces such as the project) | Shared gateway first; evaluate `operator` mode for per-project sandbox namespaces and PVC sharing (upstream `openshell-driver-kubernetes/src/config.rs:99-120`; review F15) | open |
-| W5 | Workspace mapping | One OpenShell workspace per project, per user, or per notebook | Per project, members from project RBAC | open |
-| W6 | Who calls MaaS | Agent loop in the workbench calls MaaS directly (doc-supported) vs only sandboxed code uses an OpenShell provider | Both: loop calls MaaS with the project's key; sandbox code uses the gateway provider | open |
-| W7 | Data in and out of the sandbox | exec with stdin/stdout, SDK file upload if present, shared S3 connection, shared RWX PVC (same namespace + driver config only) | exec/upload first; S3 for large data | open |
-| W8 | Tool wrapping | Plain Python helper, LangChain/LangGraph tool, MCP server in the workbench | Helper library plus one LangGraph example | open |
+| W1 | Sign-in from a pod | See `docs/auth-design.md` (O1-O7) | O2: per-project Keycloak client authenticated with the workbench Kubernetes SA token (RHBK 26.6 "Signed JWT - Federated"); O3 access-token paste for per-user labs | decided: O2, live-tested in P6 and P13-P15; O3 kept for per-user labs |
+| W2 | Client | Upstream Python SDK vs CLI in the image vs a thin gRPC client | SDK, pinned to the gateway version (0.1.3); CLI as fallback for SSH/port-forward | decided: SDK `openshell==0.1.3` behind `wb_openshell` (`python/wb_openshell/_sdk_adapter.py`); used live in P6, P13-P15. The CLI is not in the workbench images; admins use it outside the workbench |
+| W3 | Where the client comes from | Custom workbench image (ImageStream in `redhat-ods-applications`) vs `pip install` at runtime | Custom image layered on the RHOAI Jupyter and code-server images; air-gap friendly | decided: custom images (P4, `docs/images.md`) with pinned wheels for air gap (`python/requirements-airgap.txt`, `docs/air-gapped.md`); `pip install` from the wheel set is the lab fallback |
+| W4 | Gateway placement | Gateway in each data science project vs one shared gateway namespace; gateway `workspace_mode` `shared` (all sandboxes in one namespace) vs `operator` (sandboxes in pre-existing namespaces such as the project) | Shared gateway first; evaluate `operator` mode for per-project sandbox namespaces and PVC sharing (upstream `openshell-driver-kubernetes/src/config.rs:99-120`; review F15) | interim: one gateway in its own namespace, `workspace_mode` `shared`, workbenches in their projects (all live tests). Still open (Dan, 2026-12-19): per-project placement and `operator` mode, to be decided with P8 |
+| W5 | Workspace mapping | One OpenShell workspace per project, per user, or per notebook | Per project, members from project RBAC | decided: one workspace per project; the workbench's Keycloak service user is added as `user` (`scripts/gateway-workspace-member.sh`). Not built: syncing members from project RBAC (manual for now) |
+| W6 | Who calls MaaS | Agent loop in the workbench calls MaaS directly (doc-supported) vs only sandboxed code uses an OpenShell provider | Both: loop calls MaaS with the project's key; sandbox code uses the gateway provider | decided: both. Sandbox code through the gateway `maas` provider is live-tested (P6, P13: placeholder only in the sandbox, HTTP 200). The loop's direct call is the LangGraph example (`docs/langgraph-example.md`); not yet run live |
+| W7 | Data in and out of the sandbox | exec with stdin/stdout, SDK file upload if present, shared S3 connection, shared RWX PVC (same namespace + driver config only) | exec/upload first; S3 for large data | decided for small data: exec with stdin/stdout, output capped by `SandboxRunner` (`python/wb_openshell/client.py`). Upload, S3 and shared PVC wait for P8 |
+| W8 | Tool wrapping | Plain Python helper, LangChain/LangGraph tool, MCP server in the workbench | Helper library plus one LangGraph example | decided: helper library plus `langchain_tool()` (`python/wb_openshell/tools.py`) and one LangGraph example (`examples/langgraph_agent.py`); no MCP server |
 
 ## Track 2: workbench under Kata (lab only)
 
@@ -135,7 +135,7 @@ rhoai-maas session (see "Cluster rules").
 | P3 | Client library `wb_openshell` (W2, W8): create/reuse sandbox, run code, fetch results, cleanup, MLflow spans around each sandbox call | Unit tests with a fake gateway pass; `ruff`/`pytest` clean | no | done |
 | P4 | Workbench images (W3): Jupyter and code-server layered with SDK, CA trust for the gateway, pinned versions | `podman build`; image imports `openshell`; no secrets baked in | no | done |
 | P5 | Manifests: Notebook CRs (with MLflow annotation), ImageStreams, NetworkPolicy from the project to the gateway Route, Secrets templates, Keycloak client | yamllint; server-side dry run | dry run | done (server dry run PASS 2026-12-19) |
-| P6 | Live: workbench creates a sandbox in a test workspace, runs code, gets output; denied egress inside the sandbox is blocked; MaaS call from the loop works | Notebook run log saved; sandbox and PVC removed after | yes | done (live PASS 2026-12-23 with CA workaround; `docs/live-results-2026-12-23.md`; findings 3 and 7 open) |
+| P6 | Live: workbench creates a sandbox in a test workspace, runs code, gets output; denied egress inside the sandbox is blocked; MaaS call from the loop works | Notebook run log saved; sandbox and PVC removed after | yes | done (live PASS 2026-12-23 with CA workaround; `docs/live-results-2026-12-23.md`; findings 3 and 7 closed by P14 and P13 on 2026-12-28) |
 | P7 | Live: MLflow trace of an agent run that spans workbench and sandbox | Trace visible under Agent traces | yes | todo |
 | P8 | Live: storage matrix (workbench RWO/RWX, sandbox profiles, S3 sharing; same-namespace gateway variant) | Results table | yes | todo |
 | P9 | Live, lab only: Notebook with `runtimeClassName` (Track 2) in a throwaway project on the Kata node | Behaviour table: kept, stripped or overwritten at each step | yes (Kata node) | done (`docs/kata-notebook-results.md`) |
@@ -144,7 +144,7 @@ rhoai-maas session (see "Cluster rules").
 | P12 | Docs, security review of the whole flow, publishing decision | Review closed; Dan approves publishing | no | todo |
 | P13 | Library: `SandboxRunner` takes an optional `SandboxSpec` (providers, network policy with enforcement and access preset, environment) so the MaaS call needs no direct SDK code (live 2026-12-23 finding 7) | Unit tests; live MaaS call through the library | yes (live) | done (live 2026-12-28: MaaS call through `from_env(spec=...)`, placeholder only, HTTP 200; sandbox deleted) |
 | P14 | Python in sandboxes: `run(code=...)` needs an image with `python3` (the default RHOAI sandbox image has none); workload template or own image, and notebook 01 fails visibly on a non-zero exit (finding 3) | Unit tests; notebook prints 45 live | yes (live) | done (live 2026-12-28: ubi9/ubi template prints 45; ubi9/python-312 fails under the default FS policy) |
-| P15 | Notebook egress NetworkPolicy shipped in manifests; prefer the in-cluster router service (`router-internal-default.openshift-ingress.svc`, gateway hostname kept for TLS) over load-balancer IP blocks (finding 6) | kubeconform; live token exchange and sandbox run with egress locked down | yes (live) | live 2026-12-28: router path FAILS where the router requires PROXY protocol (AWS Classic LB); ipBlock overlay used; gateway-Service path is an unbuilt design option |
+| P15 | Notebook egress NetworkPolicy shipped in manifests; prefer the in-cluster router service (`router-internal-default.openshift-ingress.svc`, gateway hostname kept for TLS) over load-balancer IP blocks (finding 6) | kubeconform; live token exchange and sandbox run with egress locked down | yes (live) | live 2026-12-28: router path FAILS where the router requires PROXY protocol (AWS Classic LB); ipBlock overlay used. 2026-12-30: gateway-Service path designed, not built (`docs/design/p15-gateway-service-egress.md`, unapplied overlay `manifests/notebook-egress/overlays/gateway-service`) |
 
 ## Out of scope
 
@@ -218,3 +218,13 @@ repo). Support claims: none of these combinations is documented by Red Hat.
 - 2026-12-28: P13-P15 local implementation done: validated sandbox specs and Python-template failures, notebook
   egress policy plus internal-router authority routing, and notebook/docs updates. Offline tests pass; live gateway,
   token exchange, MaaS, Python-template, and locked-down egress checks remain pending.
+- 2026-12-28 (later): live P13 and P14 passed and closed findings 3 and 7; P15's internal-router path failed
+  (PROXY protocol), so the lab uses the ipBlock overlay.
+- 2026-12-30: W1-W8 recorded from what was built and tested (table above); W4 per-project placement, W5 RBAC
+  member sync and W7 upload/S3 stay open. W8: LangGraph example `examples/langgraph_agent.py` with optional extra
+  `wb-openshell[langgraph]` and an offline test (`docs/langgraph-example.md`); not run live. P15: gateway-Service
+  egress designed, not built (`docs/design/p15-gateway-service-egress.md`): dial the gateway Service with the
+  route host kept as TLS authority (already supported by `_sdk_adapter.py`), token exchange through an HTTPS
+  Keycloak Service with RHBK `backchannelDynamic` (a shared-Keycloak change), and split
+  `OPENSHELL_TOKEN_CONNECT_ADDRESS` from the gateway address. Open gap: the overlay also cuts the notebook's route
+  to MLflow and to the public MaaS host.
